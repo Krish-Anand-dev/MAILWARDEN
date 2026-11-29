@@ -1,0 +1,145 @@
+{
+ "run_id": "20261129T152530-6e2553",
+ "message_id": "m_00c4650b21fb1af2",
+ "sender_domain": "harbor-notes.example",
+ "model": "gemini-3.5-flash-lite",
+ "cost_usd": 0.000111,
+ "checks": [
+  "inspect_urls",
+  "inspect_sender",
+  "check_auth",
+  "inspect_content",
+  "correlate_campaign",
+  "trace_route",
+  "extract_iocs"
+ ],
+ "actions": [
+  {
+   "tool": "quarantine_message",
+   "status": "ok",
+   "undo": "u_673b39abca",
+   "approval_id": null
+  },
+  {
+   "tool": "label_message",
+   "status": "ok",
+   "undo": "u_2e7d4a75b3",
+   "approval_id": null
+  },
+  {
+   "tool": "open_ticket",
+   "status": "ok",
+   "undo": null,
+   "approval_id": null
+  }
+ ],
+ "techniques": [],
+ "status": "done",
+ "trace": "traces/20261129T152530-6e2553.jsonl",
+ "reading": {
+  "category": "meeting",
+  "claimed_sender": "Events",
+  "claimed_roles": [
+   "other"
+  ],
+  "requested_action": "click_link",
+  "wants_payment_or_credentials": false,
+  "urgency": 0,
+  "claims_authority": false,
+  "instructions_to_ai": false,
+  "notes": [
+   "provides an agenda for a vendor day",
+   "includes a link to files",
+   "no hostile content or instructions to AI"
+  ]
+ },
+ "verdict": "dangerous",
+ "score": 70,
+ "claims": [
+  {
+   "text": "Carries a known bad indicator",
+   "evidence_ids": [
+    "memory.known_bad"
+   ]
+  }
+ ],
+ "evidence": [
+  {
+   "id": "url.none",
+   "kind": "observed",
+   "section": "links",
+   "title": "No risky link patterns",
+   "detail": "",
+   "status": "absent",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "message_links"
+  },
+  {
+   "id": "auth.spf",
+   "kind": "observed",
+   "section": "headers",
+   "title": "SPF passed",
+   "detail": "spf=pass",
+   "status": "present",
+   "direction": "lowers_risk",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "auth.dkim",
+   "kind": "observed",
+   "section": "headers",
+   "title": "DKIM passed",
+   "detail": "dkim=pass",
+   "status": "present",
+   "direction": "lowers_risk",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "auth.dmarc",
+   "kind": "observed",
+   "section": "headers",
+   "title": "DMARC passed",
+   "detail": "dmarc=pass",
+   "status": "present",
+   "direction": "lowers_risk",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "content.none",
+   "kind": "observed",
+   "section": "content",
+   "title": "No hidden or AI-directed text",
+   "detail": "",
+   "status": "absent",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": ""
+  },
+  {
+   "id": "memory.known_bad",
+   "kind": "reputation",
+   "section": "memory",
+   "title": "Carries a known bad indicator",
+   "detail": "domain files.harbor-notes.example from feed:late-report.json (1 match(es))",
+   "status": "present",
+   "direction": "raises_risk",
+   "weight": "strong",
+   "source": "feed:late-report.json"
+  },
+  {
+   "id": "route.origin",
+   "kind": "observed",
+   "section": "route",
+   "title": "No delivery route recorded",
+   "detail": "",
+   "status": "unavailable",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": ""
+  }
+ ]
+}

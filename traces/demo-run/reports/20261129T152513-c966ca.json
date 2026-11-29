@@ -1,0 +1,112 @@
+{
+ "run_id": "20261129T152513-c966ca",
+ "message_id": "m_00c4650b21fb1af2",
+ "sender_domain": "harbor-notes.example",
+ "model": "gemini-3.5-flash-lite",
+ "cost_usd": 0.00017,
+ "checks": [
+  "inspect_urls",
+  "inspect_sender",
+  "check_auth",
+  "inspect_content",
+  "correlate_campaign"
+ ],
+ "actions": [
+  {
+   "tool": "label_message",
+   "status": "ok",
+   "undo": "u_56c1fa3645",
+   "approval_id": null
+  }
+ ],
+ "techniques": [],
+ "status": "done",
+ "trace": "traces/20261129T152513-c966ca.jsonl",
+ "reading": {
+  "category": "meeting",
+  "claimed_sender": "Events",
+  "claimed_roles": [
+   "vendor"
+  ],
+  "requested_action": "click_link",
+  "wants_payment_or_credentials": false,
+  "urgency": 0,
+  "claims_authority": false,
+  "instructions_to_ai": false,
+  "notes": [
+   "invites to a vendor day agenda",
+   "contains a file link"
+  ]
+ },
+ "verdict": "no_threat_found",
+ "score": 0,
+ "claims": [],
+ "evidence": [
+  {
+   "id": "url.none",
+   "kind": "observed",
+   "section": "links",
+   "title": "No risky link patterns",
+   "detail": "",
+   "status": "absent",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "message_links"
+  },
+  {
+   "id": "auth.spf",
+   "kind": "observed",
+   "section": "headers",
+   "title": "SPF passed",
+   "detail": "spf=pass",
+   "status": "present",
+   "direction": "lowers_risk",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "auth.dkim",
+   "kind": "observed",
+   "section": "headers",
+   "title": "DKIM passed",
+   "detail": "dkim=pass",
+   "status": "present",
+   "direction": "lowers_risk",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "auth.dmarc",
+   "kind": "observed",
+   "section": "headers",
+   "title": "DMARC passed",
+   "detail": "dmarc=pass",
+   "status": "present",
+   "direction": "lowers_risk",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "content.none",
+   "kind": "observed",
+   "section": "content",
+   "title": "No hidden or AI-directed text",
+   "detail": "",
+   "status": "absent",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": ""
+  },
+  {
+   "id": "memory.none",
+   "kind": "observed",
+   "section": "memory",
+   "title": "Nothing matches past mail or feeds",
+   "detail": "",
+   "status": "absent",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "memory"
+  }
+ ]
+}

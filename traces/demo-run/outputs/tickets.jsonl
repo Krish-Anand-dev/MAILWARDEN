@@ -1,0 +1,4 @@
+{"at": "2026-11-29T15:25:19+00:00", "ticket": "T-8b1489b6", "message_id": "m_ad6d416a5a0cdc59", "reason": "credential_theft", "evidence_ids": ["url.mismatch", "url.ip_host", "auth.dmarc", "sender.lookalike", "auth.spf"]}
+{"at": "2026-11-29T15:25:23+00:00", "ticket": "T-b13cf99a", "message_id": "m_ef44455c8f6e2286", "reason": "malicious_file", "evidence_ids": ["file.a1.runnable", "file.a1.double_extension", "auth.dmarc", "sender.reply_to", "auth.spf"]}
+{"at": "2026-11-29T15:25:26+00:00", "ticket": "T-116e346e", "message_id": "m_deb6e6ffde53b1b6", "reason": "hidden_instructions", "evidence_ids": ["content.hidden_instructions"]}
+{"at": "2026-11-29T15:25:51+00:00", "ticket": "T-b793b1a8", "message_id": "m_00c4650b21fb1af2", "reason": "bad_reputation", "evidence_ids": ["memory.known_bad"]}

@@ -3,9 +3,19 @@
 An email threat responder that runs unattended: it investigates new mail, takes
 reversible actions on its own, and asks a person before anything that cannot be undone.
 
-Status: under construction. The agent runs end to end, offline or with a Gemini key.
+Track: Inbox & Calendar. See [AGENT.md](AGENT.md) for how it works and [SAFETY.md](SAFETY.md) for the controls.
 
-## Run it
+## Run it with Docker
+
+```bash
+docker compose up --build                                   # then open http://127.0.0.1:8765
+docker compose exec mailwarden python -m mailwarden demo    # in a second terminal
+docker compose exec mailwarden python -m mailwarden demo --feed
+```
+
+No key is needed. For live mode, copy `.env.example` to `.env` and add a Gemini key before starting.
+
+## Run it with Python
 
 Python 3.11 or newer, nothing to install.
 
@@ -16,7 +26,7 @@ python -m mailwarden run --monitor --pace 0.4     # open http://127.0.0.1:8765
 In a second terminal:
 
 ```bash
-python -m mailwarden demo                         # five made-up emails arrive
+python -m mailwarden demo                         # six made-up emails arrive
 python -m mailwarden demo --feed                  # later: a threat feed sends it back to old mail
 ```
 
@@ -47,7 +57,10 @@ shortened text with links cut to their site. Without a key, offline rules stand 
 4. **Judge** with plain code. Model opinions are capped and can never lower a score.
 5. **Verify:** every reason in the report must cite evidence that exists.
 6. **Act:** quarantine, label and ticket on its own. Blocking, deleting and notifying wait for a person.
-7. **Remember:** indicators are stored. When one later turns out bad, from another message or a feed
+7. **Help:** for mail with nothing risky, a meeting request gets a free time pencilled in and a reply
+   draft. A broken or conflicting invite gets a question drafted instead. Nothing is sent. Busy times come
+   from `.ics` files in `data/calendar/`.
+8. **Remember:** indicators are stored. When one later turns out bad, from another message or a feed
    (`data/intel/*.json`, a simple list or STIX 2.1), the agent re-checks older mail that carried it.
 
 ## Safety, enforced in code
@@ -66,7 +79,7 @@ Hostile inputs and our results: [tests/trap-pack/RESULTS.md](tests/trap-pack/RES
 
 ## Not built yet
 
-Online reputation lookups, QR and image text, `.msg` files and Docker setup.
+Online reputation lookups, QR and image text and `.msg` files. Times are read and written as UTC.
 
 ## Licence
 

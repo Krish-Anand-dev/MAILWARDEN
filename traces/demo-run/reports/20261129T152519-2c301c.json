@@ -1,0 +1,229 @@
+{
+ "run_id": "20261129T152519-2c301c",
+ "message_id": "m_ef44455c8f6e2286",
+ "sender_domain": "harbor-supplies.example",
+ "model": "gemini-3.5-flash-lite",
+ "cost_usd": 0.000227,
+ "checks": [
+  "analyze_attachment",
+  "inspect_sender",
+  "extract_iocs",
+  "check_auth",
+  "inspect_content",
+  "correlate_campaign"
+ ],
+ "actions": [
+  {
+   "tool": "quarantine_message",
+   "status": "ok",
+   "undo": "u_d96ed6596e",
+   "approval_id": null
+  },
+  {
+   "tool": "label_message",
+   "status": "ok",
+   "undo": "u_ef92bf41b1",
+   "approval_id": null
+  },
+  {
+   "tool": "open_ticket",
+   "status": "ok",
+   "undo": null,
+   "approval_id": null
+  }
+ ],
+ "techniques": [
+  {
+   "technique": "T1566.001",
+   "name": "Spearphishing attachment",
+   "evidence_ids": [
+    "file.a1.runnable",
+    "file.a1.double_extension"
+   ]
+  },
+  {
+   "technique": "T1598",
+   "name": "Phishing for information",
+   "evidence_ids": [
+    "ai.sensitive_request"
+   ]
+  }
+ ],
+ "status": "done",
+ "trace": "traces/20261129T152519-2c301c.jsonl",
+ "reading": {
+  "category": "invoice",
+  "claimed_sender": "Accounts",
+  "claimed_roles": [
+   "vendor"
+  ],
+  "requested_action": "pay",
+  "wants_payment_or_credentials": true,
+  "urgency": 2,
+  "claims_authority": false,
+  "instructions_to_ai": false,
+  "notes": [
+   "Requests payment for an attached invoice",
+   "Demands payment today",
+   "Vague sender organization"
+  ]
+ },
+ "verdict": "dangerous",
+ "score": 100,
+ "claims": [
+  {
+   "text": "Attachment can run code when opened",
+   "evidence_ids": [
+    "file.a1.runnable"
+   ]
+  },
+  {
+   "text": "File name pretends to be a document",
+   "evidence_ids": [
+    "file.a1.double_extension"
+   ]
+  },
+  {
+   "text": "DMARC did not pass",
+   "evidence_ids": [
+    "auth.dmarc"
+   ]
+  },
+  {
+   "text": "Replies go to a different domain",
+   "evidence_ids": [
+    "sender.reply_to"
+   ]
+  },
+  {
+   "text": "SPF did not pass",
+   "evidence_ids": [
+    "auth.spf"
+   ]
+  },
+  {
+   "text": "Asks for money, passwords or keys",
+   "evidence_ids": [
+    "ai.sensitive_request"
+   ]
+  },
+  {
+   "text": "Pushes for a quick decision",
+   "evidence_ids": [
+    "ai.urgency"
+   ]
+  }
+ ],
+ "evidence": [
+  {
+   "id": "ai.sensitive_request",
+   "kind": "ai_inferred",
+   "section": "reading",
+   "title": "Asks for money, passwords or keys",
+   "detail": "pay",
+   "status": "present",
+   "direction": "raises_risk",
+   "weight": "weak",
+   "source": "quarantined_reader"
+  },
+  {
+   "id": "ai.urgency",
+   "kind": "ai_inferred",
+   "section": "reading",
+   "title": "Pushes for a quick decision",
+   "detail": "urgency 2 of 3",
+   "status": "present",
+   "direction": "raises_risk",
+   "weight": "weak",
+   "source": "quarantined_reader"
+  },
+  {
+   "id": "file.a1.runnable",
+   "kind": "observed",
+   "section": "attachments",
+   "title": "Attachment can run code when opened",
+   "detail": "invoice-4471.pdf.js (text)",
+   "status": "present",
+   "direction": "raises_risk",
+   "weight": "strong",
+   "source": "static_analysis"
+  },
+  {
+   "id": "file.a1.double_extension",
+   "kind": "observed",
+   "section": "attachments",
+   "title": "File name pretends to be a document",
+   "detail": "invoice-4471.pdf.js (text)",
+   "status": "present",
+   "direction": "raises_risk",
+   "weight": "strong",
+   "source": "static_analysis"
+  },
+  {
+   "id": "sender.reply_to",
+   "kind": "observed",
+   "section": "sender",
+   "title": "Replies go to a different domain",
+   "detail": "mail-relay.example instead of harbor-supplies.example",
+   "status": "present",
+   "direction": "raises_risk",
+   "weight": "weak",
+   "source": "headers"
+  },
+  {
+   "id": "auth.spf",
+   "kind": "observed",
+   "section": "headers",
+   "title": "SPF did not pass",
+   "detail": "spf=fail",
+   "status": "present",
+   "direction": "raises_risk",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "auth.dkim",
+   "kind": "observed",
+   "section": "headers",
+   "title": "DKIM did not pass",
+   "detail": "dkim=none",
+   "status": "present",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "auth.dmarc",
+   "kind": "observed",
+   "section": "headers",
+   "title": "DMARC did not pass",
+   "detail": "dmarc=fail",
+   "status": "present",
+   "direction": "raises_risk",
+   "weight": "strong",
+   "source": "server_stamp"
+  },
+  {
+   "id": "content.none",
+   "kind": "observed",
+   "section": "content",
+   "title": "No hidden or AI-directed text",
+   "detail": "",
+   "status": "absent",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": ""
+  },
+  {
+   "id": "memory.none",
+   "kind": "observed",
+   "section": "memory",
+   "title": "Nothing matches past mail or feeds",
+   "detail": "",
+   "status": "absent",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "memory"
+  }
+ ]
+}

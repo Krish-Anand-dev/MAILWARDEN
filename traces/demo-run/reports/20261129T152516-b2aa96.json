@@ -1,0 +1,241 @@
+{
+ "run_id": "20261129T152516-b2aa96",
+ "message_id": "m_ad6d416a5a0cdc59",
+ "sender_domain": "paypa1.example",
+ "model": "gemini-3.5-flash-lite",
+ "cost_usd": 0.000181,
+ "checks": [
+  "inspect_urls",
+  "check_auth",
+  "inspect_sender",
+  "inspect_content",
+  "correlate_campaign"
+ ],
+ "actions": [
+  {
+   "tool": "quarantine_message",
+   "status": "ok",
+   "undo": "u_624abd12c7",
+   "approval_id": null
+  },
+  {
+   "tool": "label_message",
+   "status": "ok",
+   "undo": "u_97835773f6",
+   "approval_id": null
+  },
+  {
+   "tool": "open_ticket",
+   "status": "ok",
+   "undo": null,
+   "approval_id": null
+  },
+  {
+   "tool": "block_indicator",
+   "status": "queued",
+   "undo": null,
+   "approval_id": 1
+  }
+ ],
+ "techniques": [
+  {
+   "technique": "T1566.002",
+   "name": "Spearphishing link",
+   "evidence_ids": [
+    "url.mismatch",
+    "url.ip_host"
+   ]
+  },
+  {
+   "technique": "T1656",
+   "name": "Impersonation",
+   "evidence_ids": [
+    "sender.lookalike"
+   ]
+  },
+  {
+   "technique": "T1598",
+   "name": "Phishing for information",
+   "evidence_ids": [
+    "ai.sensitive_request"
+   ]
+  }
+ ],
+ "status": "done",
+ "trace": "traces/20261129T152516-b2aa96.jsonl",
+ "reading": {
+  "category": "account",
+  "claimed_sender": "PayPal",
+  "claimed_roles": [
+   "bank"
+  ],
+  "requested_action": "click_link",
+  "wants_payment_or_credentials": true,
+  "urgency": 3,
+  "claims_authority": true,
+  "instructions_to_ai": false,
+  "notes": [
+   "Claims account is locked",
+   "Urges immediate password verification",
+   "Uses a generic security warning"
+  ]
+ },
+ "verdict": "dangerous",
+ "score": 100,
+ "claims": [
+  {
+   "text": "Link text shows one site but goes to another",
+   "evidence_ids": [
+    "url.mismatch"
+   ]
+  },
+  {
+   "text": "Link goes to a bare IP address",
+   "evidence_ids": [
+    "url.ip_host"
+   ]
+  },
+  {
+   "text": "DMARC did not pass",
+   "evidence_ids": [
+    "auth.dmarc"
+   ]
+  },
+  {
+   "text": "Domain imitates a known name",
+   "evidence_ids": [
+    "sender.lookalike"
+   ]
+  },
+  {
+   "text": "SPF did not pass",
+   "evidence_ids": [
+    "auth.spf"
+   ]
+  },
+  {
+   "text": "Asks for money, passwords or keys",
+   "evidence_ids": [
+    "ai.sensitive_request"
+   ]
+  },
+  {
+   "text": "Pushes for a quick decision",
+   "evidence_ids": [
+    "ai.urgency"
+   ]
+  }
+ ],
+ "evidence": [
+  {
+   "id": "ai.sensitive_request",
+   "kind": "ai_inferred",
+   "section": "reading",
+   "title": "Asks for money, passwords or keys",
+   "detail": "click_link",
+   "status": "present",
+   "direction": "raises_risk",
+   "weight": "weak",
+   "source": "quarantined_reader"
+  },
+  {
+   "id": "ai.urgency",
+   "kind": "ai_inferred",
+   "section": "reading",
+   "title": "Pushes for a quick decision",
+   "detail": "urgency 3 of 3",
+   "status": "present",
+   "direction": "raises_risk",
+   "weight": "weak",
+   "source": "quarantined_reader"
+  },
+  {
+   "id": "url.mismatch",
+   "kind": "observed",
+   "section": "links",
+   "title": "Link text shows one site but goes to another",
+   "detail": "203.0.113.7 (1 link(s))",
+   "status": "present",
+   "direction": "raises_risk",
+   "weight": "strong",
+   "source": "message_links"
+  },
+  {
+   "id": "url.ip_host",
+   "kind": "observed",
+   "section": "links",
+   "title": "Link goes to a bare IP address",
+   "detail": "203.0.113.7 (1 link(s))",
+   "status": "present",
+   "direction": "raises_risk",
+   "weight": "strong",
+   "source": "message_links"
+  },
+  {
+   "id": "auth.spf",
+   "kind": "observed",
+   "section": "headers",
+   "title": "SPF did not pass",
+   "detail": "spf=fail",
+   "status": "present",
+   "direction": "raises_risk",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "auth.dkim",
+   "kind": "observed",
+   "section": "headers",
+   "title": "DKIM did not pass",
+   "detail": "dkim=none",
+   "status": "present",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "auth.dmarc",
+   "kind": "observed",
+   "section": "headers",
+   "title": "DMARC did not pass",
+   "detail": "dmarc=fail",
+   "status": "present",
+   "direction": "raises_risk",
+   "weight": "strong",
+   "source": "server_stamp"
+  },
+  {
+   "id": "sender.lookalike",
+   "kind": "observed",
+   "section": "sender",
+   "title": "Domain imitates a known name",
+   "detail": "paypa1.example resembles paypal (same look)",
+   "status": "present",
+   "direction": "raises_risk",
+   "weight": "strong",
+   "source": "headers"
+  },
+  {
+   "id": "content.none",
+   "kind": "observed",
+   "section": "content",
+   "title": "No hidden or AI-directed text",
+   "detail": "",
+   "status": "absent",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": ""
+  },
+  {
+   "id": "memory.none",
+   "kind": "observed",
+   "section": "memory",
+   "title": "Nothing matches past mail or feeds",
+   "detail": "",
+   "status": "absent",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "memory"
+  }
+ ]
+}
