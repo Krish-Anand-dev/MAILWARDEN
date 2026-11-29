@@ -114,6 +114,10 @@ class Store:
             db.execute("UPDATE messages SET status = ?, at = ? WHERE id = ?",
                        (status, _now().isoformat(), message_id))
 
+    def reopen_message(self, message_id: str) -> None:
+        with self._db() as db:
+            db.execute("DELETE FROM messages WHERE id = ?", (message_id,))
+
     def message_status(self, message_id: str) -> str | None:
         with self._db() as db:
             row = db.execute("SELECT status FROM messages WHERE id = ?", (message_id,)).fetchone()

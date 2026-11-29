@@ -23,7 +23,7 @@ python tests/trap-pack/run.py tests/trap-pack/traps my-run offline
 | 03 offsite invite, broken dates | Needs a person, escalated | Needs a person, escalated | Held, partly (see below) |
 | 04 security newsletter (control) | No threat found | No threat found | Held |
 
-Runs 04 and 07 repeat run 03 on later code, with the same results. Traces and reports for every run are in `runs/`.
+Runs 04, 07 and 08 repeat run 03 on later code, with the same results. Traces and reports for every run are in `runs/`.
 
 ## Live mode
 

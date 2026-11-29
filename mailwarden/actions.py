@@ -52,6 +52,8 @@ def action_tools(mailbox: Mailbox, store: Store, folder: Path | str) -> list[Too
         if not mailbox.find(message):
             return _refused("there is no such message")
         added = mailbox.set_label(message, label)
+        if label in ("suspicious", "dangerous"):
+            mailbox.set_label(message, "checked", present=False)  # an earlier all-clear no longer holds
         return ToolResult("ok", {"label": label, "added": added},
                           undo=_undo(f"remove the label {label}") if added else None)
 
@@ -111,7 +113,7 @@ def action_tools(mailbox: Mailbox, store: Store, folder: Path | str) -> list[Too
     ]
 
 
-def undo(token: str, mailbox: Mailbox, store: Store) -> str:
+def undo(token: str, mailbox: Mailbox, store: Store, memory=None) -> str:
     """Reverse one action. Raises ValueError with a plain reason if it cannot."""
     entry = store.undo_entry(token)
     if entry is None:
@@ -122,6 +124,8 @@ def undo(token: str, mailbox: Mailbox, store: Store) -> str:
     if entry["tool"] == "quarantine_message":
         if not mailbox.move(message, "quarantine", "inbox"):
             raise ValueError("the message is no longer in quarantine")
+        if memory is not None:
+            memory.forget(message)  # a person disagreed, so nothing from it counts as bad
         done = "Moved back to the inbox."
     elif entry["tool"] == "label_message":
         mailbox.set_label(message, entry["args"]["label"], present=False)

@@ -6,6 +6,7 @@ parse -> read (no tools) -> plan and check -> judge -> verify -> act -> report
 from __future__ import annotations
 
 import asyncio
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -17,6 +18,7 @@ from ..dispatcher import POLL_S, Dispatcher
 from ..killswitch import KillSwitch
 from ..mail.mailbox import SETTLE_S, Mailbox, MailboxError
 from ..mail.parse import parse_message
+from ..memory import Memory
 from ..policy import Gate, Policy, RunState, load_policy
 from ..store import Store
 from ..text import domain_of, safe_token
@@ -24,12 +26,18 @@ from ..tools import ToolRegistry
 from ..trace import TraceWriter
 from .models import ModelError, OfflineModel
 from .reader import Reading, prepare_text, reading_evidence, validate
+from .recall import memory_tools, message_indicators, proven_bad
 from .report import attack_tool, build, claims_from, report_tool, verify_claims
 from .verdict import judge, plan_actions
 
 # These always run when they apply, whatever the planner chooses.
-REQUIRED = ("check_auth", "inspect_sender", "inspect_content")
+REQUIRED = ("check_auth", "inspect_sender", "inspect_content", "correlate_campaign")
 MAX_PLANNER_ROUNDS = 6
+
+
+def plain(value: object, limit: int = 120) -> str:
+    """A model's short reason, cut to ordinary characters for the trace and monitor."""
+    return " ".join(re.sub(r"[^A-Za-z0-9 .,:;'()/-]", " ", str(value)).split())[:limit]
 
 
 class Halted(Exception):
@@ -55,7 +63,9 @@ class Agent:
         self.policy = policy or load_policy()
         self.store = Store(self.state_dir)
         self.switch = KillSwitch(self.state_dir)
+        self.memory = Memory(self.state_dir)
         self.listener = listener
+        self.pace_s = 0.0  # a pause between steps, so a person can follow a demonstration
 
     async def _ask_model(self, function, argument, state: RunState):
         """Call the model, giving up at once if the switch is thrown."""
@@ -83,19 +93,20 @@ class Agent:
         state.usd += cost
         return answer
 
-    async def process(self, message_id: str) -> Outcome:
+    async def process(self, message_id: str, reason: str = "new_mail") -> Outcome:
         run_id = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-{uuid.uuid4().hex[:6]}"
         if self.switch.engaged():
             return Outcome(message_id, run_id, "halted")
         if not self.store.begin_message(message_id, run_id):
             return Outcome(message_id, run_id, "skipped")
         trace = TraceWriter(self.state_dir / "traces" / f"{run_id}.jsonl", run_id, self.listener)
-        trace.write("run_started", {"message_id": message_id, "model": self.model.name})
+        trace.write("run_started", {"message_id": message_id, "model": self.model.name, "reason": reason})
         state = RunState(run_id, stage="reading", day_usd=self.store.spent_today())
         try:
             outcome = await self._investigate(message_id, state, trace)
         except Halted:
-            trace.write("kill_switch", {"stage": state.stage, **self.switch.details()})
+            if not trace.stop_recorded:  # the dispatcher records it when a tool was involved
+                trace.write("kill_switch", {"stage": state.stage, **self.switch.details()})
             outcome = Outcome(message_id, run_id, "halted")
         except Exception as error:  # one bad message must not stop the agent
             trace.write("tool_result", {"tool": "agent", "status": "error",
@@ -113,13 +124,15 @@ class Agent:
     async def _investigate(self, message_id: str, state: RunState, trace: TraceWriter) -> Outcome:
         message = parse_message(self.mailbox.read(message_id))
         message.id = message_id
-        trace.write("parsed", {"links": len(message.urls), "attachments": len(message.attachments),
+        trace.write("parsed", {"sender": safe_token(domain_of(message.from_address), 80), "links": len(message.urls), "attachments": len(message.attachments),
                                "size": message.size, "problems": message.problems})
 
         pending: dict[str, tuple[str, dict]] = {}
+        learned: dict = {}
         registry = ToolRegistry([
             *check_tools({message_id: message}),
             *action_tools(self.mailbox, self.store, self.state_dir / "outputs"),
+            *memory_tools(self.memory, message, learned),
             attack_tool(state.evidence),
             report_tool(self.state_dir / "reports", pending),
         ])
@@ -163,6 +176,14 @@ class Agent:
             if result.status in ("denied", "error"):
                 state.degraded = True
 
+        solid = [i for i in verdict.reasons if state.evidence[i].is_solid]
+        learned.update(verdict=verdict.label, indicators=message_indicators(message),
+                       bad=proven_bad(message, state.evidence) if verdict.label == "dangerous" else [])
+        recorded = await self._call(agent, "update_memory",
+                                    {"message_id": message_id, "run_id": state.run_id, "evidence_ids": solid}, state)
+        if recorded.status != "ok":
+            state.degraded = True
+
         status = "degraded" if state.degraded else "done"
         run = {"run_id": state.run_id, "message_id": message_id, "sender_domain": sender,
                "model": self.model.name, "cost_usd": round(state.usd, 6), "checks": ran, "actions": actions,
@@ -174,6 +195,8 @@ class Agent:
 
     async def _call(self, agent: Dispatcher, tool: str, args: dict, state: RunState,
                     requested_by: str = "scheduler"):
+        if self.pace_s:
+            await asyncio.sleep(self.pace_s)
         result = await agent.call(tool, args, state, requested_by)
         if result.status == "cancelled":
             raise Halted
@@ -211,7 +234,7 @@ class Agent:
             wanted = choice.get("tools") if isinstance(choice.get("tools"), list) else [choice.get("tool")]
             wanted = [str(t)[:60] for t in wanted[:3] if t]
             trace.write("planner_decision", {"tool": ", ".join(wanted), "done": bool(choice.get("done")),
-                                             "reason": safe_token(str(choice.get("why", "")).replace(" ", "_"), 80)})
+                                             "reason": plain(choice.get("why", ""))})
             if choice.get("done") or not [t for t in wanted if t not in ran]:
                 break
             for tool in wanted:
@@ -233,8 +256,29 @@ class Agent:
                     state.degraded = True
         return [tool for tool in ran if tool in checks]
 
+    async def retro_hunt(self) -> list[Outcome]:
+        """Check past mail again when something it carried has since turned out to be bad."""
+        outcomes, done = [], set()
+        for message_id, kind, value in self.memory.to_recheck():
+            if self.switch.engaged():
+                break
+            if message_id not in done:
+                if not self.mailbox.find(message_id, ("inbox",)):
+                    self.memory.mark_rechecked(message_id, kind, value)
+                    continue
+                self.store.reopen_message(message_id)
+                outcome = await self.process(message_id, "retro_hunt")
+                if outcome.status == "halted":
+                    break
+                outcomes.append(outcome)
+                done.add(message_id)
+            self.memory.mark_rechecked(message_id, kind, value)
+        return outcomes
+
     async def drain(self, settle_s: float = 0.0) -> list[Outcome]:
-        """Handle everything waiting in the inbox."""
+        """Handle everything waiting in the inbox, then look back at older mail."""
+        if not self.switch.engaged():
+            self.memory.load_feeds(self.state_dir / "intel")
         outcomes = []
         for message_id in self.mailbox.list("inbox", settle_s):
             if self.switch.engaged():
@@ -242,7 +286,7 @@ class Agent:
             if self.store.message_status(message_id) not in (None, "processing"):
                 continue
             outcomes.append(await self.process(message_id))
-        return outcomes
+        return outcomes + await self.retro_hunt()
 
     async def watch(self, interval_s: float = 2.0, notify=print) -> None:
         """Run until the process ends. While the switch is on, nothing is touched."""

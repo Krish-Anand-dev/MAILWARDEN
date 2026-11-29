@@ -13,7 +13,7 @@ from ..models import Evidence
 DANGEROUS, SUSPICIOUS = 65, 35
 STRONG, WEAK, SECTION_CAP, AI_CAP = 35, 10, 45, 20
 FLOORS = {"content.hidden_instructions": 70, "content.attached_instructions": 70,
-          "content.orders_ai_for_secrets": 75}
+          "content.orders_ai_for_secrets": 75, "memory.known_bad": 70}
 LABEL = {"dangerous": "Dangerous", "suspicious": "Suspicious",
          "needs_review": "Needs a person", "no_threat_found": "No threat found"}
 
@@ -64,7 +64,7 @@ def reason_code(verdict: Verdict) -> str:
     ids = set(verdict.reasons)
     if "content.orders_ai_for_secrets" in ids:
         return "credential_theft"
-    if ids & set(FLOORS):
+    if ids & {"content.hidden_instructions", "content.attached_instructions"}:
         return "hidden_instructions"
     if any(i.startswith("file.") and not i.endswith(".calendar") for i in ids):
         return "malicious_file"
@@ -74,6 +74,8 @@ def reason_code(verdict: Verdict) -> str:
         return "credential_theft"
     if any(i.startswith("sender.") for i in ids):
         return "impersonation"
+    if "memory.known_bad" in ids:
+        return "bad_reputation"
     return "other"
 
 

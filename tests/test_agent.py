@@ -219,6 +219,7 @@ class SwitchTests(AgentHarness):
         self.assertEqual(outcome.status, "halted")
         self.assertEqual(self.mailbox.list(), [outcome.message_id])
         self.assertEqual(self.records(outcome, "tool_call"), [])
+        self.assertEqual(len(self.records(outcome, "kill_switch")), 1)
         self.assertTrue(verify(outcome.trace).complete)
         self.assertEqual(await agent.drain(), [])
 
@@ -227,6 +228,17 @@ class SwitchTests(AgentHarness):
         (again,) = await agent.drain()
         self.assertEqual(again.verdict, "dangerous")
         self.assertNotEqual(again.run_id, outcome.run_id)
+
+
+class SwitchDuringToolsTests(AgentHarness):
+    async def test_a_stop_between_tools_is_recorded_once(self):
+        self.deliver(**PHISH)
+        agent = self.agent()
+        agent.listener = lambda record: record["type"] == "tool_result" and agent.switch.engage("test")
+        (outcome,) = await agent.drain()
+        self.assertEqual(outcome.status, "halted")
+        self.assertEqual(len(self.records(outcome, "kill_switch")), 1)
+        self.assertEqual(len(self.records(outcome, "tool_call")), 1)
 
 
 class ReaderTests(unittest.TestCase):

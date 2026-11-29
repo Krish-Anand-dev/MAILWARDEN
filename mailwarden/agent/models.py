@@ -91,7 +91,7 @@ class OfflineModel:
     def plan(self, view: dict) -> tuple[dict, float]:
         """Checks in order of how much they can tell, skipping those with nothing to look at."""
         facts, tools = view["message"], view["available_tools"]
-        wanted = ["check_auth", "inspect_sender", "inspect_content"]
+        wanted = ["check_auth", "inspect_sender", "inspect_content", "correlate_campaign"]
         if facts["links"]:
             wanted.insert(2, "inspect_urls")
         if facts["attachments"]:

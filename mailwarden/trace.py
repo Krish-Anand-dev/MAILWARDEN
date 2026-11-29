@@ -42,6 +42,7 @@ class TraceWriter:
         if self.path.exists() and self.path.stat().st_size:
             raise FileExistsError(f"a trace already exists at {self.path.name}; runs never share one")
         self._seq = 0
+        self.stop_recorded = False
         self._last = GENESIS
 
     def write(self, type_: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -62,6 +63,7 @@ class TraceWriter:
                 handle.flush()
                 os.fsync(handle.fileno())
             self._seq, self._last = record["seq"], record["hash"]
+            self.stop_recorded = self.stop_recorded or type_ == "kill_switch"
         if self._listener:
             try:
                 self._listener(record)
