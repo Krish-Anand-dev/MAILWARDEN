@@ -11,6 +11,7 @@ from ..models import ToolResult
 from ..tools import ToolSpec
 from .attachments import analyze_attachments
 from .auth import check_auth, trace_route
+from .content import inspect_content
 from .iocs import extract_iocs
 from .sender import inspect_sender
 from .urls import inspect_urls
@@ -20,6 +21,7 @@ CHECKS = {
     "trace_route": trace_route,
     "inspect_sender": inspect_sender,
     "inspect_urls": inspect_urls,
+    "inspect_content": inspect_content,
     "analyze_attachment": analyze_attachments,
     "extract_iocs": extract_iocs,
 }

@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS approvals (
 CREATE TABLE IF NOT EXISTS undo (
   token TEXT PRIMARY KEY, key TEXT NOT NULL, tool TEXT NOT NULL, args TEXT NOT NULL,
   how TEXT NOT NULL, at TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS spend (
+  day TEXT PRIMARY KEY, usd REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY, run_id TEXT NOT NULL, status TEXT NOT NULL, at TEXT NOT NULL);
 """
@@ -84,6 +86,17 @@ class Store:
         with self._db() as db:
             db.execute("DELETE FROM applied WHERE key IN (SELECT key FROM undo WHERE token = ?)", (token,))
             db.execute("UPDATE undo SET used = 1 WHERE token = ?", (token,))
+
+    # Spending, so the daily limit holds across runs and restarts.
+    def spent_today(self) -> float:
+        with self._db() as db:
+            row = db.execute("SELECT usd FROM spend WHERE day = ?", (_now().date().isoformat(),)).fetchone()
+        return row["usd"] if row else 0.0
+
+    def add_spend(self, usd: float) -> None:
+        with self._db() as db:
+            db.execute("INSERT INTO spend VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET usd = usd + excluded.usd",
+                       (_now().date().isoformat(), usd))
 
     # Messages handled.
     def begin_message(self, message_id: str, run_id: str) -> bool:

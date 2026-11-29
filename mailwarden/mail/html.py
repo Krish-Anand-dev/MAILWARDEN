@@ -13,7 +13,7 @@ _HIDING = re.compile(
     r"display\s*:\s*none|visibility\s*:\s*hidden|(?<![\w.-])opacity\s*:\s*0(?![.\d])"
     r"|font-size\s*:\s*0(?![.\d])|max-height\s*:\s*0(?![.\d])|(?:left|top|text-indent)\s*:\s*-\d{3,}", re.I)
 _WHITE_TEXT = re.compile(r"(?<![\w-])color\s*:\s*(?:#fff(?:fff)?(?![0-9a-f])|white\b|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\))", re.I)
-_DARK_BACK = re.compile(r"background(?:-color)?\s*:\s*(?!\s*(?:#fff|white|transparent|none))", re.I)
+_DARK_BACK = re.compile(r"background(?:-color)?\s*:(?!\s*(?:#fff|white|transparent|none))", re.I)
 
 
 @dataclass

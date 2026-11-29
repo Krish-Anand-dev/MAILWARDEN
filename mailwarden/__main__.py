@@ -9,6 +9,8 @@ import uuid
 from pathlib import Path
 
 from .actions import action_tools, undo
+from .agent.loop import Agent
+from .agent.models import ModelError, choose_model, load_env
 from .dispatcher import Dispatcher
 from .killswitch import KillSwitch
 from .mail.mailbox import Mailbox, MailboxError
@@ -44,6 +46,40 @@ def approve(approval_id: int, state_dir: Path, mailbox: Mailbox, store: Store, s
     return 1
 
 
+def run_agent(args) -> int:
+    load_env()
+    try:
+        model = choose_model(args.mode)
+    except ModelError as error:
+        print(f"Cannot start: {error}.")
+        return 1
+
+    def show(record):
+        print("  " + describe(record), flush=True)
+
+    agent = Agent(Mailbox(args.mail), args.state, model, listener=None if args.quiet else show)
+    agent.switch.install_sigint()  # Ctrl+C stops everything and is written to the trace
+    print(f"Mailwarden is watching {args.mail}/inbox with {model.name}. Ctrl+C or 'mailwarden stop' halts it.",
+          flush=True)
+    if agent.switch.engaged():
+        print("The kill switch is on. Use: mailwarden resume")
+        return 1
+
+    async def go():
+        if args.once:
+            for outcome in await agent.drain():
+                print(f"{outcome.message_id}: {outcome.verdict or outcome.status} ({outcome.score}) [{outcome.status}]")
+            return
+        watching = asyncio.ensure_future(agent.watch(notify=lambda line: print(line, flush=True)))
+        while not (agent.switch.engaged() and agent.switch.details().get("by") == "sigint"):
+            await asyncio.sleep(0.2)
+        await asyncio.sleep(0.5)  # let the running step write its last records
+        watching.cancel()
+
+    asyncio.run(go())
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="mailwarden", description="Unattended email threat responder.")
     parser.add_argument("--state", default="data", help="folder for the agent's state (default: data)")
@@ -59,6 +95,10 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("id", type=int)
     reverse = commands.add_parser("undo", help="list reversible actions, or reverse one")
     reverse.add_argument("token", nargs="?")
+    run = commands.add_parser("run", help="watch the inbox and handle new mail on its own")
+    run.add_argument("--once", action="store_true", help="handle what is waiting, then exit")
+    run.add_argument("--mode", choices=("auto", "offline", "live"), default="auto")
+    run.add_argument("--quiet", action="store_true", help="show only results, not every step")
     for name, text in (("verify", "check a trace has not been altered"), ("replay", "print a run's timeline")):
         command = commands.add_parser(name, help=text)
         command.add_argument("trace", type=Path)
@@ -85,6 +125,9 @@ def main(argv: list[str] | None = None) -> int:
         switch.release()
         print("Resumed. New runs may start.")
         return 0
+
+    if args.command == "run":
+        return run_agent(args)
 
     store = Store(args.state)
     if args.command == "approve":

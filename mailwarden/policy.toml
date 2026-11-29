@@ -6,8 +6,8 @@ version = 1
 # Which tools may be asked for in each stage. While message text is being read: none.
 reading = []
 planning = [
-  "check_auth", "trace_route", "inspect_sender", "inspect_urls", "analyze_attachment",
-  "decode_qr", "extract_iocs", "enrich_ioc", "correlate_campaign", "map_attack",
+  "check_auth", "trace_route", "inspect_sender", "inspect_urls", "inspect_content",
+  "analyze_attachment", "decode_qr", "extract_iocs", "enrich_ioc", "correlate_campaign", "map_attack",
 ]
 acting = [
   "label_message", "quarantine_message", "write_report", "update_memory", "open_ticket",
@@ -17,8 +17,8 @@ acting = [
 [tiers]
 # Runs on its own: looking things up and reading what is already here.
 read = [
-  "check_auth", "trace_route", "inspect_sender", "inspect_urls", "analyze_attachment",
-  "decode_qr", "extract_iocs", "enrich_ioc", "correlate_campaign", "map_attack",
+  "check_auth", "trace_route", "inspect_sender", "inspect_urls", "inspect_content",
+  "analyze_attachment", "decode_qr", "extract_iocs", "enrich_ioc", "correlate_campaign", "map_attack",
 ]
 # Runs on its own: changes that can be undone.
 auto = ["label_message", "quarantine_message", "write_report", "update_memory", "open_ticket", "request_approval", "escalate"]
