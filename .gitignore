@@ -1,0 +1,25 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# runtime data
+data/
+runs/
+*.db
+
+# tools and editors
+node_modules/
+.vscode/
+.idea/
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+.DS_Store
+Thumbs.db

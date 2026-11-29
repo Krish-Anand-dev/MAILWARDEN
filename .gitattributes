@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.eml -text
+*.msg binary
+*.pdf binary
+*.png binary
