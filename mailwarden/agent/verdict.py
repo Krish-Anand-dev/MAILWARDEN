@@ -46,7 +46,8 @@ def judge(evidence: dict[str, Evidence], degraded: bool = False) -> Verdict:
     score = min(100, score)
 
     unchecked = [e.id for e in items if e.status == "unavailable"]
-    damaged = "content.damaged" in evidence or any(e.id.endswith(".calendar") for e in items)
+    damaged = "content.damaged" in evidence or any(
+        e.id.endswith(".calendar") or e.id == "invite.time_conflict" for e in items)
     if score >= DANGEROUS and strong:
         label = "dangerous"
     elif score >= SUSPICIOUS:
@@ -55,7 +56,8 @@ def judge(evidence: dict[str, Evidence], degraded: bool = False) -> Verdict:
         label = "needs_review"
     else:
         label = "no_threat_found"
-    notable = raising + [e for e in items if e.id.endswith(".calendar") or e.id == "content.damaged"]
+    notable = raising + [e for e in items if e.id.endswith(".calendar")
+                         or e.id in ("content.damaged", "invite.time_conflict")]
     notable.sort(key=lambda e: (e.kind == "ai_inferred", e.weight != "strong"))
     return Verdict(label, score, [e.id for e in notable], unchecked)
 

@@ -12,6 +12,7 @@ planning = [
 acting = [
   "label_message", "quarantine_message", "write_report", "update_memory", "open_ticket",
   "request_approval", "escalate", "block_indicator", "delete_message", "notify_user",
+  "propose_meeting", "draft_question",
 ]
 
 [tiers]
@@ -21,7 +22,10 @@ read = [
   "analyze_attachment", "decode_qr", "extract_iocs", "enrich_ioc", "correlate_campaign", "map_attack",
 ]
 # Runs on its own: changes that can be undone.
-auto = ["label_message", "quarantine_message", "write_report", "update_memory", "open_ticket", "request_approval", "escalate"]
+auto = [
+  "label_message", "quarantine_message", "write_report", "update_memory", "open_ticket", "request_approval",
+  "escalate", "propose_meeting", "draft_question",
+]
 # Waits for a person: changes that cannot be undone.
 approval = ["block_indicator", "delete_message", "notify_user"]
 # Never runs, no matter who asks.

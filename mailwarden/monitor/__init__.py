@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from ..actions import undo
+from ..agent.assist import remove_drafts
 from ..killswitch import KillSwitch
 from ..mail.mailbox import Mailbox, MailboxError
 from ..memory import Memory
@@ -98,7 +99,8 @@ class Monitor:
                 if self.switch.engaged():
                     return False, "The kill switch is on. Resume first."
                 try:
-                    return True, undo(value, Mailbox(self.mail_dir), self.store, Memory(self.state_dir))
+                    return True, undo(value, Mailbox(self.mail_dir), self.store, Memory(self.state_dir),
+                                      lambda message: remove_drafts(message, self.state_dir))
                 except (ValueError, MailboxError) as error:
                     return False, f"Not undone: {error}."
         return False, "Unknown request."
@@ -159,7 +161,8 @@ class Monitor:
             # be pressing the stop button of the wrong agent. A busy port must be an error.
             allow_reuse_address = os.name != "nt"
 
-        return Server(("127.0.0.1", port), Handler)
+        # Only a container sets another address; its port is then published to this computer alone.
+        return Server((os.environ.get("MAILWARDEN_MONITOR_BIND", "127.0.0.1"), port), Handler)
 
 
 def start(monitor: Monitor, port: int) -> ThreadingHTTPServer:

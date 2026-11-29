@@ -85,8 +85,9 @@ class DemoTests(AgentHarness):
         agent = self.agent()
         first = await agent.drain()
         verdicts = sorted(o.verdict for o in first)
-        self.assertEqual(verdicts, ["dangerous", "dangerous", "dangerous", "no_threat_found", "no_threat_found"])
+        self.assertEqual(verdicts, ["dangerous", "dangerous", "dangerous", "needs_review",
+                                    "no_threat_found", "no_threat_found"])
         self.assertTrue(all(o.status == "done" for o in first))
         write_feed(self.root / "state")
         (retro,) = await agent.drain()
-        self.assertEqual((retro.verdict, len(self.mailbox.list())), ("dangerous", 1))
+        self.assertEqual((retro.verdict, len(self.mailbox.list())), ("dangerous", 2))

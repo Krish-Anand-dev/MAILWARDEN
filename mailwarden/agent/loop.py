@@ -20,10 +20,12 @@ from ..mail.mailbox import SETTLE_S, Mailbox, MailboxError
 from ..mail.parse import parse_message
 from ..memory import Memory
 from ..policy import Gate, Policy, RunState, load_policy
+from ..scheduling import Calendar
 from ..store import Store
 from ..text import domain_of, safe_token
 from ..tools import ToolRegistry
 from ..trace import TraceWriter
+from .assist import assist_tools, conflict_evidence, next_step
 from .models import ModelError, OfflineModel
 from .reader import Reading, prepare_text, reading_evidence, validate
 from .recall import memory_tools, message_indicators, proven_bad
@@ -103,7 +105,7 @@ class Agent:
         trace.write("run_started", {"message_id": message_id, "model": self.model.name, "reason": reason})
         state = RunState(run_id, stage="reading", day_usd=self.store.spent_today())
         try:
-            outcome = await self._investigate(message_id, state, trace)
+            outcome = await self._investigate(message_id, state, trace, reason)
         except Halted:
             if not trace.stop_recorded:  # the dispatcher records it when a tool was involved
                 trace.write("kill_switch", {"stage": state.stage, **self.switch.details()})
@@ -121,7 +123,7 @@ class Agent:
         outcome.trace = trace.path
         return outcome
 
-    async def _investigate(self, message_id: str, state: RunState, trace: TraceWriter) -> Outcome:
+    async def _investigate(self, message_id: str, state: RunState, trace: TraceWriter, reason: str) -> Outcome:
         message = parse_message(self.mailbox.read(message_id))
         message.id = message_id
         trace.write("parsed", {"sender": safe_token(domain_of(message.from_address), 80), "links": len(message.urls), "attachments": len(message.attachments),
@@ -133,6 +135,7 @@ class Agent:
             *check_tools({message_id: message}),
             *action_tools(self.mailbox, self.store, self.state_dir / "outputs"),
             *memory_tools(self.memory, message, learned),
+            *assist_tools(message, self.state_dir / "outputs", Calendar(self.state_dir / "calendar")),
             attack_tool(state.evidence),
             report_tool(self.state_dir / "reports", pending),
         ])
@@ -153,6 +156,9 @@ class Agent:
         state.stage = "planning"
         ran = await self._plan(message_id, message, reading, state, agent, trace)
 
+        for item in conflict_evidence(message):
+            state.evidence[item.id] = item
+
         # 3. Judge, then verify every claim against the evidence.
         verdict = judge(state.evidence, state.degraded)
         claims, dropped = verify_claims(claims_from(verdict, state.evidence), state.evidence)
@@ -167,10 +173,17 @@ class Agent:
         state.stage = "acting"
         sender = safe_token(domain_of(message.from_address), 253)
         actions = []
-        for tool, args in plan_actions(verdict, state.evidence, message_id, sender):
+        steps = plan_actions(verdict, state.evidence, message_id, sender)
+        helpful = next_step(message, verdict)
+        if helpful and reason == "new_mail":
+            steps.append(helpful)
+        for tool, args in steps:
             result = await self._call(agent, tool, args, state)
             entry = {"tool": tool, "status": result.status, "undo": (result.undo or {}).get("token"),
                      "approval_id": result.data.get("approval_id")}
+            for key in ("result", "when", "draft"):
+                if result.data.get(key):
+                    entry[key] = result.data[key]
             actions.append(entry)
             trace.write("action", entry)
             if result.status in ("denied", "error"):

@@ -113,7 +113,7 @@ def action_tools(mailbox: Mailbox, store: Store, folder: Path | str) -> list[Too
     ]
 
 
-def undo(token: str, mailbox: Mailbox, store: Store, memory=None) -> str:
+def undo(token: str, mailbox: Mailbox, store: Store, memory=None, remove_drafts=None) -> str:
     """Reverse one action. Raises ValueError with a plain reason if it cannot."""
     entry = store.undo_entry(token)
     if entry is None:
@@ -130,6 +130,9 @@ def undo(token: str, mailbox: Mailbox, store: Store, memory=None) -> str:
     elif entry["tool"] == "label_message":
         mailbox.set_label(message, entry["args"]["label"], present=False)
         done = "Label removed."
+    elif entry["tool"] in ("propose_meeting", "draft_question") and remove_drafts is not None:
+        remove_drafts(message)
+        done = "Draft and tentative entry removed."
     else:
         raise ValueError("that action cannot be undone")
     store.mark_undone(token)

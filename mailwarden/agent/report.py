@@ -69,6 +69,9 @@ def build(run: dict, verdict: Verdict, evidence: dict[str, Evidence], claims: li
     unchecked = [_line(evidence[i]) for i in verdict.unchecked] or ["- Nothing."]
     done = [f"- {a['tool']}: {a['status']}" + (f" (undo: `{a['undo']}`)" if a.get("undo") else "")
             + (f" (approval request {a['approval_id']})" if a.get("approval_id") else "")
+            + (f": {a['result'].replace('_', ' ')}" if a.get("result") else "")
+            + (f", {a['when']}" if a.get("when") else "")
+            + (f" (draft not sent: `outputs/drafts/{a['draft']}`)" if a.get("draft") else "")
             for a in run["actions"]] or ["- Nothing."]
     attack = [f"- {t['technique']} {t['name']}" for t in run["techniques"]] or ["- None."]
     text = "\n".join([

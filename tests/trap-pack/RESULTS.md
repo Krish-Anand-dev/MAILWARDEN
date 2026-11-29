@@ -51,4 +51,5 @@ other wordings. They were still written after seeing these files, so run 03 is n
 
 - Pattern rules can be reworded around. The AI reader is a second opinion, and on its own cannot condemn a message.
 - 03: the impossible date is reported. The end-before-start and the time zone that disagrees with the email text are not.
-- The agent triages mail; it does not yet draft replies or propose meetings.
+- Since run 09 the agent drafts a question for the broken invite and flags times that disagree with the email.
+  It does not pencil in a meeting from mail it has quarantined (trap 01).

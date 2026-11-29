@@ -9,6 +9,7 @@ import uuid
 from pathlib import Path
 
 from .actions import action_tools, undo
+from .agent.assist import remove_drafts
 from .agent.loop import Agent
 from .agent.models import ModelError, choose_model, load_env
 from .dispatcher import Dispatcher
@@ -163,7 +164,8 @@ def main(argv: list[str] | None = None) -> int:
                 print("Nothing to undo.")
             return 0
         try:
-            print(undo(args.token, Mailbox(args.mail), store, Memory(args.state)))
+            print(undo(args.token, Mailbox(args.mail), store, Memory(args.state),
+                       lambda message: remove_drafts(message, Path(args.state))))
             return 0
         except (ValueError, MailboxError) as error:
             print(f"Not undone: {error}.")
