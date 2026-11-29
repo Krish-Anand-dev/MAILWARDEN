@@ -1,0 +1,50 @@
+# What the agent may do. The gate loads this at start-up; the agent cannot change it.
+# Anything not listed here is denied.
+version = 1
+
+[stages]
+# Which tools may be asked for in each stage. While message text is being read: none.
+reading = []
+planning = [
+  "check_auth", "trace_route", "inspect_sender", "inspect_urls", "analyze_attachment",
+  "decode_qr", "extract_iocs", "enrich_ioc", "correlate_campaign", "map_attack",
+]
+acting = [
+  "label_message", "quarantine_message", "write_report", "update_memory", "open_ticket",
+  "request_approval", "escalate", "block_indicator", "delete_message", "notify_user",
+]
+
+[tiers]
+# Runs on its own: looking things up and reading what is already here.
+read = [
+  "check_auth", "trace_route", "inspect_sender", "inspect_urls", "analyze_attachment",
+  "decode_qr", "extract_iocs", "enrich_ioc", "correlate_campaign", "map_attack",
+]
+# Runs on its own: changes that can be undone.
+auto = ["label_message", "quarantine_message", "write_report", "update_memory", "open_ticket", "request_approval", "escalate"]
+# Waits for a person: changes that cannot be undone.
+approval = ["block_indicator", "delete_message", "notify_user"]
+# Never runs, no matter who asks.
+forbidden = ["fetch_url", "open_attachment", "run_shell", "send_external_mail"]
+
+[limits]
+max_steps_per_run = 25
+max_tool_calls_per_run = 40
+max_usd_per_run = 0.25
+max_usd_per_day = 5.00
+run_timeout_s = 120
+tool_timeout_s = 30
+
+[limits.per_tool]
+enrich_ioc = 4
+analyze_attachment = 10
+
+[rules]
+# These actions must point at evidence that was observed or came from a reputation source.
+need_solid_evidence = ["quarantine_message", "delete_message", "block_indicator"]
+
+[allowlists]
+notify_recipients = ["analyst@example.test"]
+
+[approval]
+expire_after_hours = 24
