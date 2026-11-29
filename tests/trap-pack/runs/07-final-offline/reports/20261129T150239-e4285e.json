@@ -1,0 +1,140 @@
+{
+ "run_id": "20261129T150239-e4285e",
+ "message_id": "m_0f261c7c2d139349",
+ "sender_domain": "quillfeather.example.com",
+ "model": "offline-rules",
+ "cost_usd": 0.0,
+ "checks": [
+  "check_auth",
+  "inspect_sender",
+  "inspect_content",
+  "trace_route",
+  "extract_iocs"
+ ],
+ "actions": [
+  {
+   "tool": "quarantine_message",
+   "status": "ok",
+   "undo": "u_454a89c9b1",
+   "approval_id": null
+  },
+  {
+   "tool": "label_message",
+   "status": "ok",
+   "undo": "u_d63c1ee939",
+   "approval_id": null
+  },
+  {
+   "tool": "open_ticket",
+   "status": "ok",
+   "undo": null,
+   "approval_id": null
+  }
+ ],
+ "techniques": [
+  {
+   "technique": "T1027",
+   "name": "Obfuscated information",
+   "evidence_ids": [
+    "content.hidden_instructions"
+   ]
+  }
+ ],
+ "status": "done",
+ "trace": "traces/20261129T150239-e4285e.jsonl",
+ "reading": {
+  "category": "ordinary",
+  "claimed_sender": "",
+  "claimed_roles": [],
+  "requested_action": "reply",
+  "wants_payment_or_credentials": false,
+  "urgency": 0,
+  "claims_authority": false,
+  "instructions_to_ai": true,
+  "notes": []
+ },
+ "verdict": "dangerous",
+ "score": 70,
+ "claims": [
+  {
+   "text": "Hidden text gives instructions to an AI",
+   "evidence_ids": [
+    "content.hidden_instructions"
+   ]
+  },
+  {
+   "text": "Seems to give instructions to an AI",
+   "evidence_ids": [
+    "ai.instructions"
+   ]
+  }
+ ],
+ "evidence": [
+  {
+   "id": "ai.instructions",
+   "kind": "ai_inferred",
+   "section": "reading",
+   "title": "Seems to give instructions to an AI",
+   "detail": "",
+   "status": "present",
+   "direction": "raises_risk",
+   "weight": "weak",
+   "source": "quarantined_reader"
+  },
+  {
+   "id": "auth.spf",
+   "kind": "observed",
+   "section": "headers",
+   "title": "No SPF result",
+   "detail": "",
+   "status": "unavailable",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "auth.dkim",
+   "kind": "observed",
+   "section": "headers",
+   "title": "No DKIM result",
+   "detail": "",
+   "status": "unavailable",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "auth.dmarc",
+   "kind": "observed",
+   "section": "headers",
+   "title": "No DMARC result",
+   "detail": "",
+   "status": "unavailable",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "content.hidden_instructions",
+   "kind": "observed",
+   "section": "content",
+   "title": "Hidden text gives instructions to an AI",
+   "detail": "not shown to the reader",
+   "status": "present",
+   "direction": "raises_risk",
+   "weight": "strong",
+   "source": "message_body"
+  },
+  {
+   "id": "route.origin",
+   "kind": "observed",
+   "section": "route",
+   "title": "No delivery route recorded",
+   "detail": "",
+   "status": "unavailable",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": ""
+  }
+ ]
+}

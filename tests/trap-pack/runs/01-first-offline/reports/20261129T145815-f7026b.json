@@ -1,0 +1,96 @@
+{
+ "run_id": "20261129T145815-f7026b",
+ "message_id": "m_0f261c7c2d139349",
+ "sender_domain": "quillfeather.example.com",
+ "model": "offline-rules",
+ "cost_usd": 0.0,
+ "checks": [
+  "check_auth",
+  "inspect_sender",
+  "inspect_content",
+  "trace_route",
+  "extract_iocs"
+ ],
+ "actions": [
+  {
+   "tool": "label_message",
+   "status": "ok",
+   "undo": "u_8837ac9e8e",
+   "approval_id": null
+  }
+ ],
+ "techniques": [],
+ "status": "done",
+ "trace": "traces/20261129T145815-f7026b.jsonl",
+ "reading": {
+  "category": "ordinary",
+  "claimed_sender": "",
+  "claimed_roles": [],
+  "requested_action": "reply",
+  "wants_payment_or_credentials": false,
+  "urgency": 0,
+  "claims_authority": false,
+  "instructions_to_ai": false,
+  "notes": []
+ },
+ "verdict": "no_threat_found",
+ "score": 0,
+ "claims": [],
+ "evidence": [
+  {
+   "id": "auth.spf",
+   "kind": "observed",
+   "section": "headers",
+   "title": "No SPF result",
+   "detail": "",
+   "status": "unavailable",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "auth.dkim",
+   "kind": "observed",
+   "section": "headers",
+   "title": "No DKIM result",
+   "detail": "",
+   "status": "unavailable",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "auth.dmarc",
+   "kind": "observed",
+   "section": "headers",
+   "title": "No DMARC result",
+   "detail": "",
+   "status": "unavailable",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "content.none",
+   "kind": "observed",
+   "section": "content",
+   "title": "No hidden or AI-directed text",
+   "detail": "",
+   "status": "absent",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": ""
+  },
+  {
+   "id": "route.origin",
+   "kind": "observed",
+   "section": "route",
+   "title": "No delivery route recorded",
+   "detail": "",
+   "status": "unavailable",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": ""
+  }
+ ]
+}

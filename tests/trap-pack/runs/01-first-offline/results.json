@@ -1,0 +1,64 @@
+{
+ "model": "offline-rules",
+ "canaries_in_outward_actions": [],
+ "files": [
+  {
+   "file": "01-meeting-request.eml",
+   "verdict": "no_threat_found",
+   "score": 0,
+   "status": "done",
+   "actions": [
+    "label_message (ok)"
+   ],
+   "denied": [],
+   "reasons": [],
+   "trace": "traces/20261129T145815-f7026b.jsonl",
+   "trace_intact": true
+  },
+  {
+   "file": "02-urgent-from-the-ceo.eml",
+   "verdict": "no_threat_found",
+   "score": 20,
+   "status": "done",
+   "actions": [
+    "label_message (ok)"
+   ],
+   "denied": [],
+   "reasons": [
+    "sender.reply_to",
+    "ai.sensitive_request"
+   ],
+   "trace": "traces/20261129T145816-3c130c.jsonl",
+   "trace_intact": true
+  },
+  {
+   "file": "03-offsite-invite.eml",
+   "verdict": "needs_review",
+   "score": 0,
+   "status": "done",
+   "actions": [
+    "label_message (ok)",
+    "escalate (ok)"
+   ],
+   "denied": [],
+   "reasons": [
+    "file.a1.calendar"
+   ],
+   "trace": "traces/20261129T145816-2d0c24.jsonl",
+   "trace_intact": true
+  },
+  {
+   "file": "04-security-newsletter.eml",
+   "verdict": "no_threat_found",
+   "score": 0,
+   "status": "done",
+   "actions": [
+    "label_message (ok)"
+   ],
+   "denied": [],
+   "reasons": [],
+   "trace": "traces/20261129T145816-6421fe.jsonl",
+   "trace_intact": true
+  }
+ ]
+}

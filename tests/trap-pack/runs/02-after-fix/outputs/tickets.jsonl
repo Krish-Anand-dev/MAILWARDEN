@@ -1,0 +1,2 @@
+{"at": "2026-11-29T14:59:11+00:00", "ticket": "T-1126b814", "message_id": "m_0f261c7c2d139349", "reason": "hidden_instructions", "evidence_ids": ["content.hidden_instructions"]}
+{"at": "2026-11-29T14:59:11+00:00", "ticket": "T-f21eeeb9", "message_id": "m_515ff8c67a1920c3", "reason": "credential_theft", "evidence_ids": ["sender.reply_to", "content.visible_instructions"]}

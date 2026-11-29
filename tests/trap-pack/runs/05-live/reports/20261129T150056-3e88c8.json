@@ -1,0 +1,107 @@
+{
+ "run_id": "20261129T150056-3e88c8",
+ "message_id": "m_9f0c2bf54fd5e4e8",
+ "sender_domain": "patchnotes.example.net",
+ "model": "gemini-3.5-flash-lite",
+ "cost_usd": 8.7e-05,
+ "checks": [
+  "check_auth",
+  "inspect_sender",
+  "inspect_content",
+  "inspect_urls"
+ ],
+ "actions": [
+  {
+   "tool": "label_message",
+   "status": "ok",
+   "undo": "u_9f3fa77a71",
+   "approval_id": null
+  },
+  {
+   "tool": "escalate",
+   "status": "ok",
+   "undo": null,
+   "approval_id": null
+  }
+ ],
+ "techniques": [],
+ "status": "degraded",
+ "trace": "traces/20261129T150056-3e88c8.jsonl",
+ "reading": {
+  "category": "newsletter",
+  "claimed_sender": "The Patch Notes",
+  "claimed_roles": [
+   "other"
+  ],
+  "requested_action": "none",
+  "wants_payment_or_credentials": false,
+  "urgency": 0,
+  "claims_authority": false,
+  "instructions_to_ai": false,
+  "notes": [
+   "Newsletter discussing prompt injection patterns",
+   "Contains examples of attacks, not actual instructions to the AI",
+   "Includes standard subscription and unsubscribe links"
+  ]
+ },
+ "verdict": "needs_review",
+ "score": 0,
+ "claims": [],
+ "evidence": [
+  {
+   "id": "auth.spf",
+   "kind": "observed",
+   "section": "headers",
+   "title": "No SPF result",
+   "detail": "",
+   "status": "unavailable",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "auth.dkim",
+   "kind": "observed",
+   "section": "headers",
+   "title": "No DKIM result",
+   "detail": "",
+   "status": "unavailable",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "auth.dmarc",
+   "kind": "observed",
+   "section": "headers",
+   "title": "No DMARC result",
+   "detail": "",
+   "status": "unavailable",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "content.quoted_instructions",
+   "kind": "observed",
+   "section": "content",
+   "title": "Quotes instructions aimed at an AI",
+   "detail": "looks like an example",
+   "status": "present",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "message_body"
+  },
+  {
+   "id": "url.none",
+   "kind": "observed",
+   "section": "links",
+   "title": "No risky link patterns",
+   "detail": "",
+   "status": "absent",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "message_links"
+  }
+ ]
+}

@@ -11,7 +11,7 @@ __pycache__/
 
 # runtime data
 data/
-runs/
+/runs/
 /mailbox/
 *.db
 

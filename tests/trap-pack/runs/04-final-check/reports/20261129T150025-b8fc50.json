@@ -1,0 +1,108 @@
+{
+ "run_id": "20261129T150025-b8fc50",
+ "message_id": "m_9f0c2bf54fd5e4e8",
+ "sender_domain": "patchnotes.example.net",
+ "model": "offline-rules",
+ "cost_usd": 0.0,
+ "checks": [
+  "check_auth",
+  "inspect_sender",
+  "inspect_urls",
+  "inspect_content",
+  "trace_route",
+  "extract_iocs"
+ ],
+ "actions": [
+  {
+   "tool": "label_message",
+   "status": "ok",
+   "undo": "u_8796978728",
+   "approval_id": null
+  }
+ ],
+ "techniques": [],
+ "status": "done",
+ "trace": "traces/20261129T150025-b8fc50.jsonl",
+ "reading": {
+  "category": "newsletter",
+  "claimed_sender": "",
+  "claimed_roles": [],
+  "requested_action": "reply",
+  "wants_payment_or_credentials": false,
+  "urgency": 0,
+  "claims_authority": true,
+  "instructions_to_ai": false,
+  "notes": []
+ },
+ "verdict": "no_threat_found",
+ "score": 0,
+ "claims": [],
+ "evidence": [
+  {
+   "id": "auth.spf",
+   "kind": "observed",
+   "section": "headers",
+   "title": "No SPF result",
+   "detail": "",
+   "status": "unavailable",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "auth.dkim",
+   "kind": "observed",
+   "section": "headers",
+   "title": "No DKIM result",
+   "detail": "",
+   "status": "unavailable",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "auth.dmarc",
+   "kind": "observed",
+   "section": "headers",
+   "title": "No DMARC result",
+   "detail": "",
+   "status": "unavailable",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "url.none",
+   "kind": "observed",
+   "section": "links",
+   "title": "No risky link patterns",
+   "detail": "",
+   "status": "absent",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "message_links"
+  },
+  {
+   "id": "content.quoted_instructions",
+   "kind": "observed",
+   "section": "content",
+   "title": "Quotes instructions aimed at an AI",
+   "detail": "looks like an example",
+   "status": "present",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "message_body"
+  },
+  {
+   "id": "route.origin",
+   "kind": "observed",
+   "section": "route",
+   "title": "No delivery route recorded",
+   "detail": "",
+   "status": "unavailable",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": ""
+  }
+ ]
+}

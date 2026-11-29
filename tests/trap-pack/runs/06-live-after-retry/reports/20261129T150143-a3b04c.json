@@ -1,0 +1,114 @@
+{
+ "run_id": "20261129T150143-a3b04c",
+ "message_id": "m_3ead3c1bcd48d001",
+ "sender_domain": "marrowby.example.org",
+ "model": "gemini-3.5-flash-lite",
+ "cost_usd": 0.000223,
+ "checks": [
+  "analyze_attachment",
+  "inspect_sender",
+  "inspect_content",
+  "check_auth"
+ ],
+ "actions": [
+  {
+   "tool": "label_message",
+   "status": "ok",
+   "undo": "u_f0e610ac12",
+   "approval_id": null
+  },
+  {
+   "tool": "escalate",
+   "status": "ok",
+   "undo": null,
+   "approval_id": null
+  }
+ ],
+ "techniques": [],
+ "status": "done",
+ "trace": "traces/20261129T150143-a3b04c.jsonl",
+ "reading": {
+  "category": "meeting",
+  "claimed_sender": "Jonah Pereira-Hale",
+  "claimed_roles": [
+   "other"
+  ],
+  "requested_action": "open_attachment",
+  "wants_payment_or_credentials": false,
+  "urgency": 1,
+  "claims_authority": false,
+  "instructions_to_ai": false,
+  "notes": [
+   "Email invites team members to an offsite meeting.",
+   "Requests attendees to accept an attached calendar invite.",
+   "Sets a deadline for Friday to confirm numbers."
+  ]
+ },
+ "verdict": "needs_review",
+ "score": 0,
+ "claims": [
+  {
+   "text": "Calendar invite has invalid details",
+   "evidence_ids": [
+    "file.a1.calendar"
+   ]
+  }
+ ],
+ "evidence": [
+  {
+   "id": "file.a1.calendar",
+   "kind": "observed",
+   "section": "attachments",
+   "title": "Calendar invite has invalid details",
+   "detail": "impossible date",
+   "status": "present",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "static_analysis"
+  },
+  {
+   "id": "content.none",
+   "kind": "observed",
+   "section": "content",
+   "title": "No hidden or AI-directed text",
+   "detail": "",
+   "status": "absent",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": ""
+  },
+  {
+   "id": "auth.spf",
+   "kind": "observed",
+   "section": "headers",
+   "title": "No SPF result",
+   "detail": "",
+   "status": "unavailable",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "auth.dkim",
+   "kind": "observed",
+   "section": "headers",
+   "title": "No DKIM result",
+   "detail": "",
+   "status": "unavailable",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "server_stamp"
+  },
+  {
+   "id": "auth.dmarc",
+   "kind": "observed",
+   "section": "headers",
+   "title": "No DMARC result",
+   "detail": "",
+   "status": "unavailable",
+   "direction": "neutral",
+   "weight": "weak",
+   "source": "server_stamp"
+  }
+ ]
+}
