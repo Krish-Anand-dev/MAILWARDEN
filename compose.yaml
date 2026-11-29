@@ -1,0 +1,27 @@
+name: mailwarden
+
+services:
+  mailwarden:
+    build: .
+    # Published to this computer only. Inside the container it must listen on all interfaces.
+    ports:
+      - "127.0.0.1:8765:8765"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - mailbox:/app/mailbox
+      - data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 128
+
+volumes:
+  mailbox:
+  data:
