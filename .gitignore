@@ -12,6 +12,7 @@ __pycache__/
 # runtime data
 data/
 runs/
+/mailbox/
 *.db
 
 # tools and editors

@@ -1,4 +1,4 @@
-"""Small durable state: actions already carried out, and the approval queue (SQLite)."""
+"""Small durable state in SQLite: actions carried out, undo records, approvals and handled mail."""
 
 from __future__ import annotations
 
@@ -18,6 +18,11 @@ CREATE TABLE IF NOT EXISTS approvals (
   id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, tool TEXT NOT NULL,
   args TEXT NOT NULL, evidence TEXT NOT NULL, key TEXT NOT NULL, status TEXT NOT NULL,
   created_at TEXT NOT NULL, expires_at TEXT NOT NULL, resolved_at TEXT, note TEXT);
+CREATE TABLE IF NOT EXISTS undo (
+  token TEXT PRIMARY KEY, key TEXT NOT NULL, tool TEXT NOT NULL, args TEXT NOT NULL,
+  how TEXT NOT NULL, at TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY, run_id TEXT NOT NULL, status TEXT NOT NULL, at TEXT NOT NULL);
 """
 # pending -> approved -> executed | blocked; pending -> rejected | expired
 _MOVES = {
@@ -57,6 +62,49 @@ class Store:
         with self._db() as db:
             db.execute("INSERT OR IGNORE INTO applied VALUES (?, ?, ?)",
                        (key, canonical_json(result), _now().isoformat()))
+
+    # Undo.
+    def save_undo(self, token: str, key: str, tool: str, args: dict, how: str) -> None:
+        with self._db() as db:
+            db.execute("INSERT OR IGNORE INTO undo (token, key, tool, args, how, at) VALUES (?, ?, ?, ?, ?, ?)",
+                       (token, key, tool, canonical_json(args), how, _now().isoformat()))
+
+    def undo_entry(self, token: str) -> dict[str, Any] | None:
+        with self._db() as db:
+            row = db.execute("SELECT * FROM undo WHERE token = ?", (token,)).fetchone()
+        return {**dict(row), "args": json.loads(row["args"])} if row else None
+
+    def undo_entries(self) -> list[dict[str, Any]]:
+        with self._db() as db:
+            rows = db.execute("SELECT * FROM undo WHERE used = 0 ORDER BY at").fetchall()
+        return [{**dict(row), "args": json.loads(row["args"])} for row in rows]
+
+    def mark_undone(self, token: str) -> None:
+        """Mark an undo as used and allow the same action to be taken again later."""
+        with self._db() as db:
+            db.execute("DELETE FROM applied WHERE key IN (SELECT key FROM undo WHERE token = ?)", (token,))
+            db.execute("UPDATE undo SET used = 1 WHERE token = ?", (token,))
+
+    # Messages handled.
+    def begin_message(self, message_id: str, run_id: str) -> bool:
+        """False if this message is already finished. One cut off part way is taken up again."""
+        with self._db() as db:
+            row = db.execute("SELECT status FROM messages WHERE id = ?", (message_id,)).fetchone()
+            if row and row["status"] != "processing":
+                return False
+            db.execute("INSERT OR REPLACE INTO messages VALUES (?, ?, 'processing', ?)",
+                       (message_id, run_id, _now().isoformat()))
+            return True
+
+    def finish_message(self, message_id: str, status: str) -> None:
+        with self._db() as db:
+            db.execute("UPDATE messages SET status = ?, at = ? WHERE id = ?",
+                       (status, _now().isoformat(), message_id))
+
+    def message_status(self, message_id: str) -> str | None:
+        with self._db() as db:
+            row = db.execute("SELECT status FROM messages WHERE id = ?", (message_id,)).fetchone()
+        return row["status"] if row else None
 
     # Approval queue.
     def request(self, run_id: str, tool: str, args: dict, evidence: list[dict], key: str, hours: int) -> int:

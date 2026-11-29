@@ -106,6 +106,9 @@ class Dispatcher:
             state.degraded = True
         elif result.status == "ok" and spec.changes_state:
             self.store.record(call.idempotency_key, result.to_dict())
+            if result.undo:
+                self.store.save_undo(result.undo["token"], call.idempotency_key, call.tool,
+                                     call.args, result.undo["how"])
         self.trace.write("tool_result", {"tool": call.tool, **result.to_dict()})
         if self.gate.switch.engaged() and result.status != "cancelled":
             self._halted(call, state)
