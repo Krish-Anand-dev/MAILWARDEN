@@ -14,6 +14,9 @@ from .agent.models import ModelError, choose_model, load_env
 from .dispatcher import Dispatcher
 from .killswitch import KillSwitch
 from .mail.mailbox import Mailbox, MailboxError
+from .demo import write_feed, write_samples
+from .memory import Memory
+from .monitor import Monitor, start as start_monitor
 from .policy import Gate, RunState, load_policy
 from .store import Store
 from .tools import ToolRegistry
@@ -58,6 +61,14 @@ def run_agent(args) -> int:
         print("  " + describe(record), flush=True)
 
     agent = Agent(Mailbox(args.mail), args.state, model, listener=None if args.quiet else show)
+    agent.pace_s = max(0.0, min(args.pace, 5.0))
+    if args.monitor:
+        try:
+            server = start_monitor(Monitor(args.state, args.mail, approve), args.port)
+        except OSError as error:
+            print(f"Cannot start the monitor on port {args.port}: {error}.")
+            return 1
+        print(f"Monitor: http://127.0.0.1:{server.server_address[1]}", flush=True)
     agent.switch.install_sigint()  # Ctrl+C stops everything and is written to the trace
     print(f"Mailwarden is watching {args.mail}/inbox with {model.name}. Ctrl+C or 'mailwarden stop' halts it.",
           flush=True)
@@ -99,6 +110,11 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--once", action="store_true", help="handle what is waiting, then exit")
     run.add_argument("--mode", choices=("auto", "offline", "live"), default="auto")
     run.add_argument("--quiet", action="store_true", help="show only results, not every step")
+    run.add_argument("--monitor", action="store_true", help="also serve the live page with the stop button")
+    run.add_argument("--port", type=int, default=8765, help="monitor port (default: 8765)")
+    run.add_argument("--pace", type=float, default=0.0, help="seconds to pause between steps, for demonstrations")
+    demo = commands.add_parser("demo", help="put made-up sample mail in the inbox")
+    demo.add_argument("--feed", action="store_true", help="add the threat feed that sends the agent back to old mail")
     for name, text in (("verify", "check a trace has not been altered"), ("replay", "print a run's timeline")):
         command = commands.add_parser(name, help=text)
         command.add_argument("trace", type=Path)
@@ -128,6 +144,13 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "run":
         return run_agent(args)
+    if args.command == "demo":
+        if args.feed:
+            write_feed(args.state)
+            print("Threat feed added. A running agent will re-check older mail.")
+        else:
+            print(f"{write_samples(args.mail)} sample messages placed in {args.mail}/inbox.")
+        return 0
 
     store = Store(args.state)
     if args.command == "approve":
@@ -140,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
                 print("Nothing to undo.")
             return 0
         try:
-            print(undo(args.token, Mailbox(args.mail), store))
+            print(undo(args.token, Mailbox(args.mail), store, Memory(args.state)))
             return 0
         except (ValueError, MailboxError) as error:
             print(f"Not undone: {error}.")

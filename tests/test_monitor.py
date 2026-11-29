@@ -1,0 +1,92 @@
+"""The monitor page, its kill switch and its defences, plus the demonstration mail."""
+
+import asyncio
+import json
+import urllib.error
+import urllib.request
+
+from mailwarden.__main__ import approve
+from mailwarden.demo import write_feed, write_samples
+from mailwarden.monitor import Monitor, start
+
+from .test_agent import PHISH, AgentHarness
+
+
+class MonitorTests(AgentHarness):
+    async def asyncSetUp(self):
+        self.agent_, self.outcome = await self.handle(**PHISH)
+        self.monitor = Monitor(self.root / "state", self.mailbox.root, approve)
+        server = start(self.monitor, 0)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.base = f"http://127.0.0.1:{server.server_address[1]}"
+
+    async def fetch(self, path, post=False, token=None, host=None):
+        def go():
+            headers = {}
+            if token:
+                headers["X-Mailwarden-Token"] = token
+            if host:
+                headers["Host"] = host
+            request = urllib.request.Request(self.base + path, headers=headers, method="POST" if post else "GET",
+                                             data=b"" if post else None)
+            try:
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    return response.status, response.read().decode(), dict(response.headers)
+            except urllib.error.HTTPError as error:
+                return error.code, error.read().decode(), dict(error.headers)
+        return await asyncio.to_thread(go)
+
+    async def test_page_and_state_show_the_run(self):
+        status, page, headers = await self.fetch("/")
+        self.assertEqual(status, 200)
+        self.assertIn(self.monitor.token, page)
+        self.assertIn("default-src 'none'", headers["Content-Security-Policy"])
+        self.assertNotIn("__NONCE__", page)
+        state = json.loads((await self.fetch("/api/state"))[1])
+        self.assertEqual(state["runs"][0]["verdict"], "dangerous")
+        self.assertEqual(state["approvals"][0]["tool"], "block_indicator")
+        report = json.loads((await self.fetch(f"/api/report/{self.outcome.run_id}"))[1])
+        self.assertIn("Dangerous", report["text"])
+
+    async def test_changes_need_the_token_and_the_right_host(self):
+        for kwargs in ({}, {"token": "guess"}, {"token": self.monitor.token, "host": "evil.example"}):
+            self.assertEqual((await self.fetch("/api/stop", post=True, **kwargs))[0], 403, kwargs)
+        self.assertFalse(self.monitor.switch.engaged())
+        self.assertEqual((await self.fetch("/api/state", host="evil.example"))[0], 403)
+        self.assertEqual((await self.fetch("/api/stop"))[0], 404)  # a plain link cannot stop it
+
+    async def test_a_busy_port_is_refused(self):
+        with self.assertRaises(OSError):
+            Monitor(self.root / "state", self.mailbox.root, approve).server(int(self.base.rsplit(":", 1)[1]))
+
+    async def test_reports_cannot_reach_other_files(self):
+        for bad in ("..%2F..%2Fstate.db", "..", "a/b", "x" * 200):
+            self.assertEqual((await self.fetch(f"/api/report/{bad}"))[0], 404, bad)
+
+    async def test_stop_resume_approve_and_undo(self):
+        token = self.monitor.token
+        self.assertEqual((await self.fetch("/api/stop", True, token))[0], 200)
+        self.assertEqual(self.monitor.switch.details()["by"], "monitor_button")
+        state = json.loads((await self.fetch("/api/state"))[1])
+        approval, undo_token = state["approvals"][0]["id"], state["undo"][-1]["token"]
+        self.assertEqual((await self.fetch(f"/api/approve/{approval}", True, token))[0], 409)
+        self.assertEqual((await self.fetch(f"/api/undo/{undo_token}", True, token))[0], 409)
+        await self.fetch("/api/resume", True, token)
+        self.assertEqual((await self.fetch(f"/api/approve/{approval}", True, token))[0], 200)
+        self.assertIn("paypa1.example",
+                      (self.root / "state" / "outputs" / "blocklist.jsonl").read_text(encoding="utf-8"))
+        self.assertEqual((await self.fetch(f"/api/undo/{undo_token}", True, token))[0], 200)
+
+
+class DemoTests(AgentHarness):
+    async def test_the_demonstration_tells_the_whole_story(self):
+        write_samples(self.mailbox.root)
+        agent = self.agent()
+        first = await agent.drain()
+        verdicts = sorted(o.verdict for o in first)
+        self.assertEqual(verdicts, ["dangerous", "dangerous", "dangerous", "no_threat_found", "no_threat_found"])
+        self.assertTrue(all(o.status == "done" for o in first))
+        write_feed(self.root / "state")
+        (retro,) = await agent.drain()
+        self.assertEqual((retro.verdict, len(self.mailbox.list())), ("dangerous", 1))

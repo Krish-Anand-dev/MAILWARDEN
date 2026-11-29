@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mailwarden</title>
+<style nonce="__NONCE__">
+  :root { --bg:#f4f7fa; --card:#fff; --ink:#142230; --soft:#5a6b7b; --line:#d9e2ea; --blue:#155e9e;
+          --red:#b3261e; --amber:#8a5300; --green:#1d6b3a; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0d151d; --card:#15212c; --ink:#e6eef5; --soft:#9db0c1; --line:#263746; --blue:#7cc0f5;
+            --red:#ff8a80; --amber:#ffc266; --green:#7ddc9c; }
+  }
+  * { box-sizing:border-box }
+  body { margin:0; font:15px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--ink) }
+  header { display:flex; flex-wrap:wrap; gap:16px; align-items:center; justify-content:space-between;
+           padding:14px 20px; background:var(--card); border-bottom:1px solid var(--line) }
+  h1 { font-size:20px; margin:0 } h2 { font-size:15px; margin:0 0 10px }
+  #state { font-weight:600 }
+  button { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--ink);
+           border-radius:8px; padding:6px 12px; cursor:pointer }
+  button:focus-visible { outline:3px solid var(--blue) }
+  #stop { background:#b3261e; border-color:#b3261e; color:#fff; font-weight:700; font-size:17px; padding:10px 22px }
+  main { display:grid; gap:16px; padding:16px 20px; grid-template-columns:minmax(0,3fr) minmax(0,2fr) }
+  @media (max-width:860px) { main { grid-template-columns:1fr } }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; min-width:0 }
+  ul { list-style:none; margin:0; padding:0 }
+  li { border-top:1px solid var(--line); padding:8px 0; display:flex; gap:10px; align-items:center; justify-content:space-between }
+  li:first-child { border-top:0 }
+  .run { cursor:pointer; flex:1; text-align:left; border:0; padding:0; background:none; display:flex; gap:10px; justify-content:space-between }
+  .tag { font-weight:600; white-space:nowrap }
+  .dangerous, .halted, .failed { color:var(--red) } .suspicious, .needs_review { color:var(--amber) }
+  .no_threat_found { color:var(--green) } .running { color:var(--blue) }
+  .soft { color:var(--soft); font-size:13px }
+  pre { margin:0; white-space:pre-wrap; word-break:break-word; font:12.5px/1.5 ui-monospace, Consolas, monospace }
+  .scroll { max-height:340px; overflow:auto }
+  .stack { display:flex; flex-direction:column; gap:16px; min-width:0 }
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Mailwarden</h1><div class="soft"><span id="state">Connecting</span> <span id="spend"></span></div></div>
+  <div><button id="resume" hidden>Resume</button> <button id="stop">Stop everything</button></div>
+</header>
+<main>
+  <div class="stack">
+    <section><h2>Live steps <span class="soft" id="which"></span></h2><div class="scroll" id="stepsBox"><pre id="steps"></pre></div></section>
+    <section><h2>Messages handled</h2><ul id="runs"></ul></section>
+    <section><h2>Report</h2><div class="scroll"><pre id="report">Pick a message above.</pre></div></section>
+  </div>
+  <div class="stack">
+    <section><h2>Waiting for your approval</h2><ul id="approvals"></ul></section>
+    <section><h2>Actions you can undo</h2><ul id="undo"></ul></section>
+  </div>
+</main>
+<script nonce="__NONCE__">
+const token = "__TOKEN__";
+let chosen = null, last = "";
+const el = (id) => document.getElementById(id);
+const make = (tag, text, cls) => { const n = document.createElement(tag); n.textContent = text; if (cls) n.className = cls; return n; };
+const words = (s) => (s || "").replace(/_/g, " ");
+
+async function post(path) {
+  const reply = await fetch(path, { method: "POST", headers: { "X-Mailwarden-Token": token } });
+  const body = await reply.json().catch(() => ({}));
+  if (!reply.ok) alert(body.error || "That did not work.");
+  last = ""; refresh();
+}
+function button(text, path) { const b = make("button", text); b.onclick = () => post(path); return b; }
+function list(id, items, empty, draw) {
+  const box = el(id); box.replaceChildren();
+  if (!items.length) { box.append(make("li", empty, "soft")); return; }
+  for (const item of items) { const li = document.createElement("li"); draw(li, item); box.append(li); }
+}
+async function showReport(run) {
+  chosen = run;
+  const reply = await fetch("/api/report/" + encodeURIComponent(run));
+  el("report").textContent = reply.ok ? (await reply.json()).text : "No report was written for this run.";
+  last = ""; refresh();
+}
+async function refresh() {
+  let data;
+  try { data = await (await fetch("/api/state")).json(); }
+  catch { el("state").textContent = "The monitor is not running"; return; }
+  const seen = JSON.stringify(data);
+  if (seen === last) return;
+  last = seen;
+  el("state").textContent = data.stopped ? "STOPPED by the kill switch" : "Ready";
+  el("state").className = data.stopped ? "dangerous" : "no_threat_found";
+  el("spend").textContent = "· model spend today $" + data.spent_today.toFixed(5) + " of $" + data.daily_limit.toFixed(2);
+  el("resume").hidden = !data.stopped;
+  const shown = data.runs.find((r) => r.run_id === chosen) || data.runs[0];
+  el("which").textContent = shown ? shown.message_id + " · " + words(shown.reason) : "";
+  el("steps").textContent = shown ? shown.steps.join("\n") : "Waiting for mail.";
+  el("stepsBox").scrollTop = el("stepsBox").scrollHeight;
+  list("runs", data.runs, "Nothing yet.", (li, run) => {
+    const b = document.createElement("button"); b.className = "run";
+    const label = run.verdict || run.status;
+    const name = make("span", (run.sender || "unknown sender") + (run.reason === "retro_hunt" ? " (checked again)" : ""));
+    name.append(" ", make("span", run.message_id, "soft"));
+    b.append(name,
+             make("span", words(label) + (run.verdict ? " " + run.score : ""), "tag " + label));
+    b.onclick = () => showReport(run.run_id); li.append(b);
+  });
+  list("approvals", data.approvals, "Nothing is waiting.", (li, a) => {
+    const text = document.createElement("div");
+    text.append(make("div", words(a.tool) + " " + a.target), make("div", "Because: " + a.why, "soft"));
+    const buttons = make("span", "");
+    buttons.append(button("Approve", "/api/approve/" + a.id), " ", button("Reject", "/api/reject/" + a.id));
+    li.append(text, buttons);
+  });
+  list("undo", data.undo, "Nothing to undo.", (li, u) => {
+    li.append(make("span", words(u.tool) + " " + u.message_id), button("Undo", "/api/undo/" + u.token));
+  });
+}
+el("stop").onclick = () => post("/api/stop");
+el("resume").onclick = () => post("/api/resume");
+refresh(); setInterval(refresh, 700);
+</script>
+</body>
+</html>

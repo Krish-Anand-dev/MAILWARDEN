@@ -1,0 +1,169 @@
+"""A page on this computer showing what the agent is doing, with the kill switch.
+
+It listens on 127.0.0.1 only. Changes need a random token that only the page holds,
+and requests addressed to any other host name are refused.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import re
+import secrets
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from ..actions import undo
+from ..killswitch import KillSwitch
+from ..mail.mailbox import Mailbox, MailboxError
+from ..memory import Memory
+from ..policy import load_policy
+from ..store import Store
+from ..trace import describe, read_trace
+
+PAGE = Path(__file__).with_name("page.html")
+RUNS_SHOWN = 20
+_ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+
+
+def run_summary(path: Path) -> dict | None:
+    summary = {"run_id": path.stem, "message_id": "", "sender": "", "reason": "", "status": "running", "verdict": "",
+               "score": 0, "steps": []}
+    try:
+        for record in read_trace(path):
+            payload = record.get("payload", {})
+            summary["steps"].append(describe(record))
+            if record["type"] == "run_started":
+                summary["message_id"] = payload.get("message_id", "approval")
+                summary["reason"] = payload.get("reason", "")
+            elif record["type"] == "parsed":
+                summary["sender"] = payload.get("sender", "")
+            elif record["type"] == "verifier_result":
+                summary["verdict"], summary["score"] = payload.get("verdict", ""), payload.get("score", 0)
+            elif record["type"] == "run_finished":
+                summary["status"] = payload.get("status", "done")
+                if summary["status"] in ("halted", "failed"):
+                    summary["verdict"] = ""
+    except (OSError, ValueError, KeyError):  # a line may be part way through being written
+        pass
+    return summary if summary["steps"] else None
+
+
+class Monitor:
+    def __init__(self, state_dir: Path | str, mail_dir: Path | str, approve) -> None:
+        self.state_dir, self.mail_dir = Path(state_dir), Path(mail_dir)
+        self.approve = approve  # the same function the command line uses
+        self.store = Store(self.state_dir)
+        self.switch = KillSwitch(self.state_dir)
+        self.token = secrets.token_urlsafe(24)
+        self._lock = threading.Lock()
+
+    def state(self) -> dict:
+        traces = sorted((self.state_dir / "traces").glob("*.jsonl"),
+                        key=lambda p: p.stat().st_mtime_ns, reverse=True)[:RUNS_SHOWN]
+        approvals = [{"id": a["id"], "tool": a["tool"],
+                      "target": a["args"].get("indicator") or a["args"].get("message_id", ""),
+                      "why": ", ".join(e["title"] for e in a["evidence"]) or "requested"}
+                     for a in self.store.approvals("pending")]
+        reversible = [{"token": u["token"], "tool": u["tool"], "message_id": u["args"]["message_id"]}
+                      for u in self.store.undo_entries()]
+        return {"stopped": self.switch.engaged(), "spent_today": self.store.spent_today(),
+                "daily_limit": load_policy().limits["max_usd_per_day"],
+                "runs": [s for s in map(run_summary, traces) if s], "approvals": approvals, "undo": reversible}
+
+    def report(self, run_id: str) -> str | None:
+        path = self.state_dir / "reports" / f"{run_id}.md"
+        return path.read_text(encoding="utf-8") if _ID.match(run_id) and path.is_file() else None
+
+    def act(self, action: str, value: str) -> tuple[bool, str]:
+        if action == "stop":
+            self.switch.engage("monitor_button", "Stop pressed on the monitor")
+            return True, "stopped"
+        if action == "resume":
+            self.switch.release()
+            return True, "resumed"
+        with self._lock:  # one change at a time
+            if action == "approve" and value.isdigit():
+                said = io.StringIO()
+                with contextlib.redirect_stdout(said):
+                    code = self.approve(int(value), self.state_dir, Mailbox(self.mail_dir), self.store, self.switch)
+                return code == 0, said.getvalue().strip()
+            if action == "reject" and value.isdigit():
+                done = self.store.move(int(value), "pending", "rejected", "rejected on the monitor")
+                return done, "rejected" if done else "That request is not waiting."
+            if action == "undo" and _ID.match(value):
+                if self.switch.engaged():
+                    return False, "The kill switch is on. Resume first."
+                try:
+                    return True, undo(value, Mailbox(self.mail_dir), self.store, Memory(self.state_dir))
+                except (ValueError, MailboxError) as error:
+                    return False, f"Not undone: {error}."
+        return False, "Unknown request."
+
+    def server(self, port: int = 8765) -> ThreadingHTTPServer:
+        monitor = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def _send(self, code: int, body: bytes, kind: str, extra: dict | None = None):
+                self.send_response(code)
+                for name, value in {"Content-Type": kind, "Content-Length": str(len(body)),
+                                    "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                                    "Referrer-Policy": "no-referrer", **(extra or {})}.items():
+                    self.send_header(name, value)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def _json(self, code: int, value: dict):
+                self._send(code, json.dumps(value).encode(), "application/json")
+
+            def _local(self) -> bool:
+                # Stops another website from reaching the monitor through a name that points here.
+                port = self.server.server_address[1]
+                return self.headers.get("Host", "") in (f"127.0.0.1:{port}", f"localhost:{port}")
+
+            def do_GET(self):
+                if not self._local():
+                    return self._json(403, {"error": "wrong host"})
+                if self.path == "/":
+                    nonce = secrets.token_urlsafe(12)
+                    page = PAGE.read_text(encoding="utf-8").replace("__TOKEN__", monitor.token).replace("__NONCE__", nonce)
+                    policy = (f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
+                              "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+                    return self._send(200, page.encode(), "text/html; charset=utf-8",
+                                      {"Content-Security-Policy": policy})
+                if self.path == "/api/state":
+                    return self._json(200, monitor.state())
+                if self.path.startswith("/api/report/"):
+                    text = monitor.report(self.path.rsplit("/", 1)[1])
+                    return self._json(200, {"text": text}) if text else self._json(404, {"error": "no report"})
+                self._json(404, {"error": "not found"})
+
+            def do_POST(self):
+                given = self.headers.get("X-Mailwarden-Token", "")
+                if not self._local() or not secrets.compare_digest(given.encode(), monitor.token.encode()):
+                    return self._json(403, {"error": "not allowed"})
+                parts = self.path.strip("/").split("/")
+                if len(parts) not in (2, 3) or parts[0] != "api":
+                    return self._json(404, {"error": "not found"})
+                done, message = monitor.act(parts[1], parts[2] if len(parts) == 3 else "")
+                self._json(200 if done else 409, {"message": message} if done else {"error": message})
+
+        class Server(ThreadingHTTPServer):
+            # On Windows "reuse" lets a second program share the port, and a person could then
+            # be pressing the stop button of the wrong agent. A busy port must be an error.
+            allow_reuse_address = os.name != "nt"
+
+        return Server(("127.0.0.1", port), Handler)
+
+
+def start(monitor: Monitor, port: int) -> ThreadingHTTPServer:
+    """Serve in the background."""
+    server = monitor.server(port)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server

@@ -10,9 +10,17 @@ Status: under construction. The agent runs end to end, offline or with a Gemini 
 Python 3.11 or newer, nothing to install.
 
 ```bash
-python -m mailwarden run                  # watches mailbox/inbox; drop .eml files there
-python -m mailwarden run --once --mode offline
+python -m mailwarden run --monitor --pace 0.4     # open http://127.0.0.1:8765
 ```
+
+In a second terminal:
+
+```bash
+python -m mailwarden demo                         # five made-up emails arrive
+python -m mailwarden demo --feed                  # later: a threat feed sends it back to old mail
+```
+
+Or drop your own `.eml` files into `mailbox/inbox`. `--once --mode offline` handles what is there and exits.
 
 From a second terminal:
 
@@ -34,11 +42,13 @@ shortened text with links cut to their site. Without a key, offline rules stand 
 
 1. **Parse** with plain code. Nothing is opened or fetched.
 2. **Read:** a model fills in a fixed form. It has no tools.
-3. **Plan:** the planner picks checks one at a time, seeing findings but never the message's words.
+3. **Plan:** the planner picks checks in small batches, seeing findings but never the message's words.
    Essential checks run even if it skips them.
 4. **Judge** with plain code. Model opinions are capped and can never lower a score.
 5. **Verify:** every reason in the report must cite evidence that exists.
 6. **Act:** quarantine, label and ticket on its own. Blocking, deleting and notifying wait for a person.
+7. **Remember:** indicators are stored. When one later turns out bad, from another message or a feed
+   (`data/intel/*.json`, a simple list or STIX 2.1), the agent re-checks older mail that carried it.
 
 ## Safety, enforced in code
 
@@ -56,7 +66,7 @@ Hostile inputs and our results: [tests/trap-pack/RESULTS.md](tests/trap-pack/RES
 
 ## Not built yet
 
-Reputation lookups, past-mail memory, QR and image text, `.msg` files, a live dashboard and Docker setup.
+Online reputation lookups, QR and image text, `.msg` files and Docker setup.
 
 ## Licence
 
