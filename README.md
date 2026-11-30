@@ -60,9 +60,14 @@ The attachment remains local and sandbox execution is managed separately. Once a
 approve the review and open **Sandbox review** in Run history. The follow-up score can increase.
 An empty findings list leaves the score as it was.
 
+### Other ways in
+
 Or drop your own `.eml` files into `mailbox/inbox`. A `.txt` file there is treated as a forwarded text message,
 as is `python -m mailwarden forward "..."`. With `MAILWARDEN_INTAKE_SECRET` set, signed requests in the WhatsApp
-Cloud API format are accepted at `POST /intake/forward` on the monitor (this computer only; not tried against Meta). `--once --mode offline` handles what is there and exits.
+Cloud API format are accepted at `POST /intake/forward` on the monitor (this computer only; not tried against Meta).
+`python -m mailwarden run --once --mode offline` handles what is waiting and exits.
+
+### Operator commands
 
 From a second terminal:
 
@@ -118,7 +123,8 @@ checks, locked or full storage, a vanishing mailbox, and a crash and restart.
 
 ## Not built yet
 
-Online reputation lookups and `.msg` files. Times are read and written as UTC.
+Online reputation lookups, `.msg` files, running attachments in a sandbox (only results from an external one
+are read), and connecting a real mail account. Times are read and written as UTC.
 
 ## Licence
 

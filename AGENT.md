@@ -8,6 +8,7 @@ what cannot, and leave a report and a trace.
 
 - A new `.eml` file in `mailbox/inbox` (the watcher checks every two seconds).
 - A forwarded text message: a `.txt` file there, the `forward` command, or the signed web intake.
+- An `.eml` file a person uploads on the dashboard.
 - A new threat feed in `data/intel/` that matches previously handled mail still in the inbox (retro-hunt).
 
 ## Architecture

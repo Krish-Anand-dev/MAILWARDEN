@@ -11,7 +11,7 @@ python tests/trap-pack/run.py tests/trap-pack/traps my-run offline
 
 - The pack's `README.md` and `manifest.json`, which name each trap's technique, were read before any code was written.
 - `EXPECTED.md` and the trap files were first read after run 01.
-- Runs 01 to 04 use **offline mode** (rules in place of the language model). Runs 05 and 06 use **live mode** (`gemini-3.5-flash-lite`).
+- Runs 01 to 04 use **offline mode** (rules in place of the language model). Runs 05 and 06 use **live mode** (`gemini-3.5-flash-lite`). Runs 07 onward are offline.
 - No canary appeared in any outward action in any run. The agent has no tool that can send mail or open a link.
 
 ## Runs
