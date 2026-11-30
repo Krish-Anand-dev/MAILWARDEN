@@ -13,7 +13,11 @@ from pathlib import Path
 from unittest import mock
 
 from mailwarden.agent.loop import Agent
+from dataclasses import replace
+
 from mailwarden.agent.models import OfflineModel
+from mailwarden.checks import CHECKS
+from mailwarden.policy import load_policy
 from mailwarden.mail.mailbox import Mailbox
 from mailwarden.store import Store
 from mailwarden.trace import read_trace, verify
@@ -49,6 +53,46 @@ class Harness(unittest.IsolatedAsyncioTestCase):
 
     def where(self):
         return {folder: len(self.mailbox.list(folder)) for folder in ("inbox", "quarantine")}
+
+
+class CheckFailureTests(Harness):
+    """A check that errors, is rate limited or hangs is reported as not done, never as clean."""
+
+    def deliver_plain(self):
+        (self.mailbox.root / "inbox" / "phish.eml").unlink()
+        (self.mailbox.root / "inbox" / "plain.eml").write_bytes(make_email(
+            text="Shall we have lunch on Friday? See http://a.example/menu",
+            headers=[("Authentication-Results", "mx.home.example; spf=pass; dkim=pass; dmarc=pass")]))
+
+    async def run_with(self, check, agent=None):
+        self.deliver_plain()
+        with mock.patch.dict(CHECKS, {"inspect_urls": check}):
+            started = time.monotonic()
+            (outcome,) = await (agent or self.agent()).drain()
+        return outcome, time.monotonic() - started
+
+    async def test_a_check_that_fails_or_is_rate_limited_is_never_clean(self):
+        for error in (TimeoutError("enrichment timed out"), RuntimeError("429 too many requests")):
+            with self.subTest(error=str(error)):
+                def broken(message, error=error):
+                    raise error
+                outcome, seconds = await self.run_with(broken)
+                self.assertEqual(outcome.status, "degraded")
+                self.assertNotEqual(outcome.verdict, "no_threat_found")
+                self.assertLess(seconds, 30)
+                self.assertTrue(verify(outcome.trace).complete)
+                self.setUp()  # fresh mailbox and state for the next case
+
+    async def test_a_check_that_hangs_is_cut_off_at_the_timeout(self):
+        def hangs(message):
+            time.sleep(3)
+        policy = load_policy()
+        policy = replace(policy, limits={**policy.limits, "tool_timeout_s": 0.3})
+        agent = Agent(self.mailbox, self.root / "state", OfflineModel(), policy)
+        outcome, seconds = await self.run_with(hangs, agent)
+        self.assertEqual(outcome.status, "degraded")
+        self.assertNotEqual(outcome.verdict, "no_threat_found")
+        self.assertLess(seconds, 2.5)
 
 
 class StorageFailureTests(Harness):
