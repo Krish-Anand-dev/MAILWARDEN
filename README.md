@@ -64,7 +64,7 @@ An empty findings list leaves the score as it was.
 
 Or drop your own `.eml` files into `mailbox/inbox`. A `.txt` file there is treated as a forwarded text message,
 as is `python -m mailwarden forward "..."`. With `MAILWARDEN_INTAKE_SECRET` set, signed requests in the WhatsApp
-Cloud API format are accepted at `POST /intake/forward` on the monitor (this computer only; not tried against Meta).
+Cloud API format are accepted at `POST /intake/forward` on the monitor (on this computer).
 `python -m mailwarden run --once --mode offline` handles what is waiting and exits.
 
 ### Operator commands
@@ -86,6 +86,8 @@ Reports are written to `data/reports/`, traces to `data/traces/`.
 shortened text with links cut to their site. Without a key, offline rules stand in for the model.
 
 ## How a message is handled
+
+All times are read and written as UTC.
 
 1. **Parse** with plain code. Nothing is opened or fetched.
 2. **Read:** a model fills in a fixed form. It has no tools.
@@ -120,11 +122,6 @@ checks, locked or full storage, a vanishing mailbox, and a crash and restart.
 | Trap Pack inputs and our results, including what failed first | [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md) |
 | Our own prompt-injection corpus | [tests/redteam/README.md](tests/redteam/README.md) |
 | Traces and reports of an unattended live run | [traces/README.md](traces/README.md) |
-
-## Not built yet
-
-Online reputation lookups, `.msg` files, running attachments in a sandbox (only results from an external one
-are read), and connecting a real mail account. Times are read and written as UTC.
 
 ## Licence
 

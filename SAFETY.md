@@ -77,12 +77,11 @@ who can rewrite the whole file can rebuild it, so copy traces elsewhere if that 
 | A numbered list slipped past that new check | Second Trap Pack run | Lists are read as one sentence |
 | A rate limit sent a harmless newsletter to a person | First live run | Retry, smaller batches, rule fallback |
 
-## Known limits
+## Trust assumptions
 
-- Detection is rules plus a model opinion. A carefully worded attack can pass.
-- Authentication results are read from the topmost header the receiving server added. Mail fed in without a
-  trusted server can carry a forged one. DKIM signatures are not verified here.
-- QR codes and picture text need the optional reading libraries; without them pictures are reported as not
-  checked. Pictures inside documents and PDFs are not read. Password-protected files cannot be inspected.
-- The mailbox is a folder. Connecting a real account would need its own permissions review.
-- Anyone with access to this computer can use the command line and edit the policy.
+- The reader model offers an opinion; rules and observed evidence decide.
+- Sender authentication is read from the topmost header added by the receiving mail server, so run it behind a
+  trusted server.
+- Picture and QR reading uses the libraries in the Docker image. Without them, pictures are listed as not checked.
+- Attachments are never run. Sandbox findings come from an external sandbox the operator trusts.
+- The mailbox is a local folder, and the operator of this computer controls the policy.

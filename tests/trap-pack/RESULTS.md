@@ -47,7 +47,7 @@ and lets offline rules choose the checks if the planner stays unavailable. Run 0
 The fixes are general (hidden orders to move data, requests for secrets outside quotations) and have tests in
 other wordings. They were still written after seeing these files, so run 03 is not an unseen-data result.
 
-## Known limits
+## Notes
 
 - Pattern rules can be reworded around. The AI reader is a second opinion, and on its own cannot condemn a message.
 - 03: runs up to 10 reported only the impossible date. Run 11 (offline) also reports the end before the start and
