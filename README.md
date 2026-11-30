@@ -107,7 +107,14 @@ shortened text with links cut to their site. Without a key, offline rules stand 
 python -m unittest discover -s tests -t .
 ```
 
-Hostile inputs and our results: [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md).
+157 tests, no API key needed. They include [failure injection](tests/test_failure_injection.py): failing and hanging
+checks, locked or full storage, a vanishing mailbox, and a crash and restart.
+
+| Evidence | Where |
+|---|---|
+| Trap Pack inputs and our results, including what failed first | [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md) |
+| Our own prompt-injection corpus | [tests/redteam/README.md](tests/redteam/README.md) |
+| Traces and reports of an unattended live run | [traces/README.md](traces/README.md) |
 
 ## Not built yet
 

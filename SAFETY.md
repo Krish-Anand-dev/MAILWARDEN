@@ -18,6 +18,8 @@ in code. None depends on a prompt asking the model to behave.
 | Runaway cost or loops | Step, call, time and money limits per message and per day | `policy.toml` | `test_per_tool_and_cost_limits` |
 | An action repeats | A ledger answers repeats without acting | `store.py` | `test_same_action_twice_happens_once` |
 | Forged or flooding intake | Off without a secret; HMAC signature, size and count limits; phone numbers not stored | `intake.py` | `IntakeTests` |
+| A broken or hanging check reads as clean | The run is marked degraded and cannot end as "no threat found" | `agent/loop.py`, `agent/verdict.py` | `CheckFailureTests` |
+| Storage fails or the agent crashes mid-run | Nothing is acted on without a record; a restart does not apply finished actions twice | `agent/loop.py`, `store.py` | `StorageFailureTests`, `CrashAndRestartTests` |
 | Poisoned threat feed | Only well-formed indicators are read, they expire, can only raise risk, and well-known and own domains are refused | `memory.py` | `FeedTests` |
 
 ## Recorded sandbox review
@@ -51,7 +53,7 @@ network may still complete at the provider; its answer is thrown away.
 ## Monitoring
 
 `run --monitor` serves a page on this computer showing each step as it happens, spend, results, approvals,
-undo and reports. It listens on 127.0.0.1, refuses other host names, needs a per-start token for any change,
+undo and reports. It listens on 127.0.0.1 (in Docker the port is published to this computer only), refuses other host names, needs a per-start token for any change,
 sends a strict content security policy, and refuses to share a port.
 
 ## Audit trail

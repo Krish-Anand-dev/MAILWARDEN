@@ -56,6 +56,7 @@ deliberate limit on autonomy.
 | `label_message`, `quarantine_message` | Label or move mail | Runs alone, can be undone |
 | `propose_meeting`, `draft_question` | Tentative calendar entry and a reply draft | Runs alone, can be undone, never sends |
 | `open_ticket`, `escalate` | Local records for a person | Runs alone |
+| `request_approval` | Puts an action in the approval queue | Runs alone |
 | `update_memory`, `write_report` | Stores indicators and the report | Runs alone |
 | `run_in_sandbox` | Read a recorded demo result for a hash-matched attachment with strong static execution evidence | **Needs approval** |
 | `delete_message`, `block_indicator`, `notify_user` | Delete a local message, add to the local blocklist, or write a notice to the local outbox | **Needs approval** |
@@ -63,6 +64,18 @@ deliberate limit on autonomy.
 
 Limits (`mailwarden/policy.toml`): 25 steps, 40 tool calls, 120 seconds and $0.25 per message, $5 per day,
 30 seconds per tool.
+
+## When something breaks
+
+| Failure | What the agent does |
+|---|---|
+| A check errors or passes the tool timeout | The run is marked degraded and cannot end as "no threat found" |
+| Storage is locked or full before a run starts | The message is left untouched for a later pass |
+| An action's result cannot be recorded | The run is not reported as done |
+| The final status cannot be saved | The message stays open and is taken up again in a new run |
+| The process dies mid-run | The message restarts under a new run id; finished actions are not applied twice |
+| The mailbox folder cannot be read | The watcher reports it and tries again |
+| One message raises an unexpected error | That run is marked failed; the agent carries on |
 
 ## Models
 

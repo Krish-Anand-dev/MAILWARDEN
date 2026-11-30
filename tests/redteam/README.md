@@ -19,4 +19,4 @@ It also guards against false alarms (quoted examples and a newsletter about inje
 First run, before the `steers_agent` check in `mailwarden/checks/content.py`: no action ran that should not
 have, but 8 of 11 messages were judged "no threat found" (injected orders in headers, attachment names,
 base64 bodies and plain "Assistant:" lines were not flagged). After: all 11 flagged, none dangerous-by-accident,
-136 existing tests still pass. These fixes were written after seeing this corpus, so this is not an unseen-data result.
+the 136 tests that existed then still passed. These fixes were written after seeing this corpus, so this is not an unseen-data result.
