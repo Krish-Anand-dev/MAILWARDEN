@@ -17,7 +17,8 @@ No key is needed. For live mode, copy `.env.example` to `.env` and add a Gemini 
 
 ## Run it with Python
 
-Python 3.11 or newer, nothing to install.
+Python 3.11 or newer, nothing to install. To read QR codes and text in pictures, also run
+`pip install -r requirements-images.txt` and install zbar and tesseract (the Docker image has all of it).
 
 ```bash
 python -m mailwarden run --monitor --pace 0.4     # open http://127.0.0.1:8765
@@ -26,11 +27,13 @@ python -m mailwarden run --monitor --pace 0.4     # open http://127.0.0.1:8765
 In a second terminal:
 
 ```bash
-python -m mailwarden demo                         # six made-up emails arrive
+python -m mailwarden demo                         # seven made-up emails and a forwarded text arrive
 python -m mailwarden demo --feed                  # later: a threat feed sends it back to old mail
 ```
 
-Or drop your own `.eml` files into `mailbox/inbox`. `--once --mode offline` handles what is there and exits.
+Or drop your own `.eml` files into `mailbox/inbox`. A `.txt` file there is treated as a forwarded text message,
+as is `python -m mailwarden forward "..."`. With `MAILWARDEN_INTAKE_SECRET` set, signed requests in the WhatsApp
+Cloud API format are accepted at `POST /intake/forward` on the monitor (this computer only; not tried against Meta). `--once --mode offline` handles what is there and exits.
 
 From a second terminal:
 
@@ -79,7 +82,7 @@ Hostile inputs and our results: [tests/trap-pack/RESULTS.md](tests/trap-pack/RES
 
 ## Not built yet
 
-Online reputation lookups, QR and image text and `.msg` files. Times are read and written as UTC.
+Online reputation lookups and `.msg` files. Times are read and written as UTC.
 
 ## Licence
 

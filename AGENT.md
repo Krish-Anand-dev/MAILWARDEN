@@ -7,6 +7,7 @@ what cannot, and leave a report and a trace.
 ## Trigger
 
 - A new `.eml` file in `mailbox/inbox` (the watcher checks every two seconds).
+- A forwarded text message: a `.txt` file there, the `forward` command, or the signed web intake.
 - A new threat feed in `data/intel/` that matches older mail (retro-hunt).
 
 ## Architecture
@@ -47,6 +48,7 @@ deliberate limit on autonomy.
 | `inspect_sender` | Lookalike domains, display-name and Reply-To tricks | Runs alone, read only |
 | `inspect_urls` | Judges links as text; never opens them | Runs alone, read only |
 | `inspect_content` | Hidden instructions, requests for secrets | Runs alone, read only |
+| `decode_qr` | QR codes and words in pictures; addresses are judged, never opened | Runs alone, read only |
 | `analyze_attachment` | Real file type, double extensions, macros, calendar errors; never runs files | Runs alone, read only |
 | `extract_iocs` | Addresses, domains, links, file hashes | Runs alone, read only |
 | `correlate_campaign` | Compares with past mail and threat feeds | Runs alone, read only |
@@ -71,7 +73,8 @@ Limits (`mailwarden/policy.toml`): 25 steps, 40 tool calls, 120 seconds and $0.2
 ## What a judge needs
 
 Python 3.11 or newer, or Docker. No API key for offline mode. For live mode, one Gemini key; the free tier
-works, with waits when it is rate limited. No third-party Python packages.
+works, with waits when it is rate limited. The agent itself needs no third-party packages; reading pictures
+needs the optional ones in `requirements-images.txt`, which the Docker image includes.
 
 ## Where things are
 

@@ -17,6 +17,7 @@ in code. None depends on a prompt asking the model to behave.
 | Personal data reaches the model | Card and ID numbers, phones, addresses and secrets masked; links cut to their site | `mail/privacy.py` | `PrivacyTests` |
 | Runaway cost or loops | Step, call, time and money limits per message and per day | `policy.toml` | `test_per_tool_and_cost_limits` |
 | An action repeats | A ledger answers repeats without acting | `store.py` | `test_same_action_twice_happens_once` |
+| Forged or flooding intake | Off without a secret; HMAC signature, size and count limits; phone numbers not stored | `intake.py` | `IntakeTests` |
 | Poisoned threat feed | Only well-formed indicators are read, they expire, can only raise risk, and well-known and own domains are refused | `memory.py` | `FeedTests` |
 
 ## Kill switch
@@ -61,6 +62,7 @@ who can rewrite the whole file can rebuild it, so copy traces elsewhere if that 
 - Detection is rules plus a model opinion. A carefully worded attack can pass.
 - Authentication results are read from the topmost header the receiving server added. Mail fed in without a
   trusted server can carry a forged one. DKIM signatures are not verified here.
-- Images and QR codes are not read yet. Password-protected files cannot be inspected.
+- QR codes and picture text need the optional reading libraries; without them pictures are reported as not
+  checked. Pictures inside documents and PDFs are not read. Password-protected files cannot be inspected.
 - The mailbox is a folder. Connecting a real account would need its own permissions review.
 - Anyone with access to this computer can use the command line and edit the policy.
