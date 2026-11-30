@@ -8,8 +8,10 @@ import urllib.request
 from mailwarden.__main__ import approve
 from mailwarden.demo import write_feed, write_samples
 from mailwarden.monitor import Monitor, start
+from mailwarden.sandbox import DEMO_ATTACHMENT, TOOL
+from mailwarden.trace import read_trace, verify
 
-from .test_agent import PHISH, AgentHarness
+from .test_agent import PHISH, PLAIN, AgentHarness
 
 
 class MonitorTests(AgentHarness):
@@ -98,6 +100,44 @@ class MonitorTests(AgentHarness):
     async def test_reports_cannot_reach_other_files(self):
         for bad in ("..%2F..%2Fstate.db", "..", "a/b", "x" * 200):
             self.assertEqual((await self.fetch(f"/api/report/{bad}"))[0], 404, bad)
+
+    async def test_recorded_sandbox_review_waits_for_approval_and_raises_score(self):
+        _, original = await self.handle(
+            name="recorded", headers=PLAIN["headers"], attachments=[("invoice.pdf.js", DEMO_ATTACHMENT)])
+        request = next(a for a in self.monitor.state()["approvals"] if a["tool"] == TOOL)
+        self.assertEqual(request["attachment"], "a1")
+        self.assertIn("File name pretends to be a document", request["why"])
+        self.assertEqual((await self.fetch(f"/api/approve/{request['id']}", True))[0], 403)
+        self.assertFalse(any(run["reason"] == "sandbox_review" for run in self.monitor.state()["runs"]))
+        self.assertEqual((await self.fetch(f"/api/approve/{request['id']}", True, self.monitor.token))[0], 200)
+        review = next(run for run in self.monitor.state()["runs"] if run["reason"] == "sandbox_review")
+        trace = self.monitor.state_dir / "traces" / f"{review['run_id']}.jsonl"
+        self.assertTrue(verify(trace).complete)
+        self.assertGreater(review["score"], original.score)
+        self.assertLessEqual(review["score"], 100)
+        self.assertEqual(review["verdict"], "dangerous")
+        _, text, _ = await self.fetch(f"/api/report/{review['run_id']}")
+        report = json.loads(text)["text"]
+        self.assertIn("Recorded result from a simulated demo session", report)
+        self.assertIn(original.run_id, report)
+        self.assertIn(f"{original.score} → {review['score']}", report)
+        self.assertIn(original.message_id, self.mailbox.list())
+
+    async def test_unmatched_sandbox_review_preserves_score_and_ordinary_mail_queues_nothing(self):
+        await self.handle(name="ordinary", headers=PLAIN["headers"], attachments=[("note.txt", DEMO_ATTACHMENT)])
+        self.assertFalse(any(a["tool"] == TOOL for a in self.monitor.state()["approvals"]))
+        _, original = await self.handle(
+            name="unmatched", headers=PLAIN["headers"], attachments=[("invoice.pdf.js", b"Synthetic unmatched sample")])
+        request = next(a for a in self.monitor.state()["approvals"] if a["tool"] == TOOL)
+        self.assertEqual((await self.fetch(f"/api/approve/{request['id']}", True, self.monitor.token))[0], 200)
+        review = next(run for run in self.monitor.state()["runs"] if run["reason"] == "sandbox_review")
+        trace = self.monitor.state_dir / "traces" / f"{review['run_id']}.jsonl"
+        result = next(row["payload"]["data"] for row in read_trace(trace) if row["type"] == "tool_result")
+        self.assertEqual(result["status"], "no_sandbox_connected")
+        self.assertEqual(result["score"], original.score)
+        self.assertEqual(result["verdict"], original.verdict)
+        _, text, _ = await self.fetch(f"/api/report/{review['run_id']}")
+        self.assertIn("No sandbox connected", json.loads(text)["text"])
 
     async def test_reject_removes_approval_without_blocking(self):
         token = self.monitor.token

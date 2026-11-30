@@ -57,6 +57,7 @@ deliberate limit on autonomy.
 | `propose_meeting`, `draft_question` | Tentative calendar entry and a reply draft | Runs alone, can be undone, never sends |
 | `open_ticket`, `escalate` | Local records for a person | Runs alone |
 | `update_memory`, `write_report` | Stores indicators and the report | Runs alone |
+| `run_in_sandbox` | Read a recorded demo result for a hash-matched attachment with strong static execution evidence | **Needs approval** |
 | `delete_message`, `block_indicator`, `notify_user` | Delete a local message, add to the local blocklist, or write a notice to the local outbox | **Needs approval** |
 | `fetch_url`, `open_attachment`, `run_shell`, `send_external_mail` | | **Forbidden**; no code exists for them |
 

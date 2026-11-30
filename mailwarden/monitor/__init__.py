@@ -24,6 +24,7 @@ from ..killswitch import KillSwitch
 from ..mail.mailbox import Mailbox, MailboxError
 from ..memory import Memory
 from ..policy import load_policy
+from ..sandbox import TOOL as SANDBOX_TOOL, review_text
 from ..store import Store
 from ..trace import describe, read_trace, verify
 
@@ -46,6 +47,11 @@ def run_summary(path: Path) -> dict | None:
                 summary["sender"] = payload.get("sender", "")
             elif record["type"] == "verifier_result":
                 summary["verdict"], summary["score"] = payload.get("verdict", ""), payload.get("score", 0)
+            elif (record["type"] == "tool_result" and payload.get("tool") == SANDBOX_TOOL
+                  and payload.get("status") == "ok"):
+                summary["sandbox_status"] = payload["data"]["status"]
+                if summary["sandbox_status"] == "recorded" and payload["data"]["score"] is not None:
+                    summary["verdict"], summary["score"] = payload["data"]["verdict"], payload["data"]["score"]
             elif record["type"] == "run_finished":
                 summary["status"] = payload.get("status", "done")
                 if summary["status"] in ("halted", "failed"):
@@ -70,6 +76,7 @@ class Monitor:
                         key=lambda p: p.stat().st_mtime_ns, reverse=True)[:RUNS_SHOWN]
         approvals = [{"id": a["id"], "tool": a["tool"],
                       "target": a["args"].get("indicator") or a["args"].get("message_id", ""),
+                      "attachment": a["args"].get("attachment_id", ""),
                       "why": ", ".join(e["title"] for e in a["evidence"]) or "requested"}
                      for a in self.store.approvals("pending")]
         reversible = [{"token": u["token"], "tool": u["tool"], "message_id": u["args"]["message_id"]}
@@ -79,8 +86,31 @@ class Monitor:
                 "runs": [s for s in map(run_summary, traces) if s], "approvals": approvals, "undo": reversible}
 
     def report(self, run_id: str) -> str | None:
+        if not _ID.fullmatch(run_id):
+            return None
         path = self.state_dir / "reports" / f"{run_id}.md"
-        return path.read_text(encoding="utf-8") if _ID.match(run_id) and path.is_file() else None
+        if path.is_file():
+            return path.read_text(encoding="utf-8")
+        if not run_id.startswith("approval-"):
+            return None
+        trace = self.state_dir / "traces" / f"{run_id}.jsonl"
+        result = verify(trace)
+        if not result.ok or not result.complete:
+            return None
+        try:
+            records = iter(read_trace(trace))
+            start = next(records)["payload"]
+            if start.get("reason") != "sandbox_review":
+                return None
+            for record in records:
+                item = record["payload"]
+                if record["type"] == "tool_result" and item.get("tool") == SANDBOX_TOOL:
+                    if item.get("status") == "ok":
+                        return review_text(item["data"], start["source_run"])
+                    return "Sandbox review could not complete. See the trace for details."
+        except (OSError, ValueError, KeyError, StopIteration):
+            return None
+        return None
 
     def trace_status(self, run_id: str) -> dict | None:
         path = self.state_dir / "traces" / f"{run_id}.jsonl"
@@ -113,9 +143,12 @@ class Monitor:
                 except OSError:
                     return False, "Could not write the sample data. Check the mailbox and state folders."
             if action == "approve" and value.isdigit():
+                entry = self.store.approval(int(value))
                 said = io.StringIO()
                 with contextlib.redirect_stdout(said):
                     code = self.approve(int(value), self.state_dir, Mailbox(self.mail_dir), self.store, self.switch)
+                if code == 0 and entry and entry["tool"] == SANDBOX_TOOL:
+                    return True, "Sandbox review complete. Select it in run history."
                 return code == 0, said.getvalue().strip()
             if action == "reject" and value.isdigit():
                 done = self.store.move(int(value), "pending", "rejected", "rejected on the monitor")

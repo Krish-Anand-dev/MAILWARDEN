@@ -349,8 +349,9 @@ function renderHistory() {
   list("runs", runs, threatsOnly ? "No threats in recent runs." : "No runs yet.", (row, run) => {
     const control = make("button", "", "run");
     control.dataset.key = run.run_id;
-    const verdict = run.verdict || run.status;
-    const name = make("span", (run.sender || (run.message_id === "approval" ? "Operator approval" : "Incoming message")) +
+    const verdict = run.verdict || run.sandbox_status || run.status;
+    const name = make("span", (run.reason === "sandbox_review" ? "Sandbox review" :
+      run.sender || (run.message_id === "approval" ? "Operator approval" : "Incoming message")) +
       (run.reason === "retro_hunt" ? " · rechecked" : ""), "sender");
     name.append(make("span", run.message_id, "quiet"));
     control.append(name, make("span", words(verdict) + (run.verdict ? " · " + run.score : ""), "tag " + verdict));
@@ -405,7 +406,11 @@ async function selectRun(run, reveal = false) {
 
 function showApproval(approval) {
   approvalId = approval.id;
-  setText("confirmDetail", words(approval.tool) + " " + approval.target + ". " + approval.why);
+  const detail = approval.tool === "run_in_sandbox" ?
+    "Review the saved sandbox result for attachment " + approval.attachment + " on " + approval.target +
+    ". The attachment stays in the mailbox. " + approval.why :
+    words(approval.tool) + " " + approval.target + ". " + approval.why;
+  setText("confirmDetail", detail);
   el("approvalDialog").showModal();
 }
 
@@ -437,7 +442,9 @@ function render() {
   renderTrace();
   list("approvals", state.approvals, "Nothing is waiting.", (row, approval) => {
     const details = make("div", "", "sender");
-    details.append(make("strong", words(approval.tool) + " " + approval.target), make("div", approval.why, "quiet"));
+    const label = approval.tool === "run_in_sandbox" ? "Recorded sandbox review" : words(approval.tool);
+    details.append(make("strong", label), make("div", approval.target +
+      (approval.attachment ? " · attachment " + approval.attachment : ""), "quiet"), make("div", approval.why, "quiet"));
     const controls = make("div", "", "row-actions");
     const approve = make("button", "Approve", "btn");
     approve.dataset.key = "approve-" + approval.id;

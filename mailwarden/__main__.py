@@ -21,6 +21,7 @@ from .memory import Memory
 from .monitor import Monitor, start as start_monitor
 from .policy import Gate, RunState, load_policy
 from .store import Store
+from .sandbox import TOOL as SANDBOX_TOOL, original_verdict, review_text, sandbox_tool
 from .tools import ToolRegistry
 from .trace import TraceWriter, describe, read_trace, verify
 
@@ -39,13 +40,24 @@ def approve(approval_id: int, state_dir: Path, mailbox: Mailbox, store: Store, s
         return 1
     run_id = f"approval-{approval_id}-{uuid.uuid4().hex[:6]}"
     trace = TraceWriter(state_dir / "traces" / f"{run_id}.jsonl", run_id)
-    trace.write("run_started", {"reason": f"operator approved request {approval_id}"})
-    registry = ToolRegistry(action_tools(mailbox, store, state_dir / "outputs"))
+    is_sandbox = entry["tool"] == SANDBOX_TOOL
+    started = {"reason": f"operator approved request {approval_id}"}
+    specs = action_tools(mailbox, store, state_dir / "outputs")
+    if is_sandbox:
+        started = {"reason": "sandbox_review", "message_id": entry["args"]["message_id"], "source_run": entry["run_id"]}
+        baseline = original_verdict(state_dir / "traces", entry["run_id"])
+        specs.append(sandbox_tool(mailbox, baseline))
+    trace.write("run_started", started)
+    registry = ToolRegistry(specs)
     agent = Dispatcher(Gate(load_policy(), registry, switch), store, trace)
     result = asyncio.run(agent.execute_approved(approval_id, RunState(run_id, stage="acting")))
     trace.write("run_finished", {"status": result.status})
     if result.status == "ok":
-        print(f"Done: {entry['tool']}. Trace: {trace.path}")
+        if is_sandbox:
+            print(review_text(result.data, entry["run_id"]))
+            print(f"Trace: {trace.path}")
+        else:
+            print(f"Done: {entry['tool']}. Trace: {trace.path}")
         return 0
     print(f"Not done: {result.data.get('reason', result.status)}")
     return 1

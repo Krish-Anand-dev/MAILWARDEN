@@ -10,6 +10,7 @@ from typing import Any, Mapping
 
 from .killswitch import KillSwitch
 from .models import STAGES, Decision, Evidence, ToolCall
+from .sandbox import TOOL as SANDBOX_TOOL, eligible
 from .tools import ToolRegistry
 
 DEFAULT_POLICY = Path(__file__).with_name("policy.toml")
@@ -120,7 +121,7 @@ class Gate:
             return Decision("deny", "budget", over)
 
         if tier == "approval" and not approved:
-            return Decision("queue", f"tier.approval.{call.tool}", "cannot be undone, so a person must approve it")
+            return Decision("queue", f"tier.approval.{call.tool}", "a person must approve this action")
         return Decision("allow", f"tier.{tier}.{call.tool}", "within policy and budget")
 
     def _content_problem(self, call: ToolCall, state: RunState) -> str:
@@ -132,6 +133,11 @@ class Gate:
             unknown = [item for item in cited if not isinstance(item, str) or item not in state.evidence]
             if unknown:
                 return "cites evidence that does not exist"
+        if call.tool == SANDBOX_TOOL:
+            if call.requested_by not in ("scheduler", "operator"):
+                return "sandbox review can only be requested by the scheduler"
+            if not any(eligible(state.evidence[item], call.args["attachment_id"]) for item in cited or []):
+                return "sandbox review requires strong static evidence for this attachment"
         if call.tool in self.policy.need_solid_evidence:
             if not any(state.evidence[item].is_solid for item in cited or []):
                 return "needs at least one observed or reputation finding; an AI opinion alone is not enough"

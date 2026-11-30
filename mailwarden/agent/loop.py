@@ -22,6 +22,7 @@ from ..mail.parse import parse_forwarded, parse_message
 from ..memory import Memory
 from ..policy import Gate, Policy, RunState, load_policy
 from ..scheduling import Calendar
+from ..sandbox import TOOL as SANDBOX_TOOL, sandbox_request, sandbox_tool
 from ..store import Store
 from ..text import domain_of, safe_token
 from ..tools import ToolRegistry
@@ -137,6 +138,7 @@ class Agent:
         registry = ToolRegistry([
             *check_tools({message_id: message}),
             *action_tools(self.mailbox, self.store, self.state_dir / "outputs"),
+            sandbox_tool(self.mailbox),
             *memory_tools(self.memory, message, learned),
             *assist_tools(message, self.state_dir / "outputs", Calendar(self.state_dir / "calendar")),
             attack_tool(state.evidence),
@@ -180,6 +182,8 @@ class Agent:
         helpful = next_step(message, verdict)
         if helpful and reason == "new_mail":
             steps.append(helpful)
+        if reason == "new_mail" and (review := sandbox_request(message, state.evidence)):
+            steps.append((SANDBOX_TOOL, review))
         for tool, args in steps:
             result = await self._call(agent, tool, args, state)
             entry = {"tool": tool, "status": result.status, "undo": (result.undo or {}).get("token"),

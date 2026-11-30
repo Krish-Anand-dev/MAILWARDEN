@@ -12,7 +12,7 @@ planning = [
 acting = [
   "label_message", "quarantine_message", "write_report", "update_memory", "open_ticket",
   "request_approval", "escalate", "block_indicator", "delete_message", "notify_user",
-  "propose_meeting", "draft_question",
+  "propose_meeting", "draft_question", "run_in_sandbox",
 ]
 
 [tiers]
@@ -26,8 +26,8 @@ auto = [
   "label_message", "quarantine_message", "write_report", "update_memory", "open_ticket", "request_approval",
   "escalate", "propose_meeting", "draft_question",
 ]
-# Waits for a person: changes that cannot be undone.
-approval = ["block_indicator", "delete_message", "notify_user"]
+# Waits for a person: permanent changes and optional recorded sandbox review.
+approval = ["block_indicator", "delete_message", "notify_user", "run_in_sandbox"]
 # Never runs, no matter who asks.
 forbidden = ["fetch_url", "open_attachment", "run_shell", "send_external_mail"]
 

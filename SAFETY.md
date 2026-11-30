@@ -20,6 +20,13 @@ in code. None depends on a prompt asking the model to behave.
 | Forged or flooding intake | Off without a secret; HMAC signature, size and count limits; phone numbers not stored | `intake.py` | `IntakeTests` |
 | Poisoned threat feed | Only well-formed indicators are read, they expire, can only raise risk, and well-known and own domains are refused | `memory.py` | `FeedTests` |
 
+## Recorded sandbox review
+
+The approval gate requires a strong static execution indicator for the specific attachment. After approval,
+Mailwarden finds the original attachment by message ID, attachment ID and SHA-256. The matching
+demo recording is simulated and explicitly labeled. Files without a recording return **No sandbox connected**.
+The follow-up trace can raise the risk score and keeps the original report and mailbox actions in place.
+
 ## Kill switch
 
 One action stops everything: the red button on the monitor, `python -m mailwarden stop`, or Ctrl+C.
