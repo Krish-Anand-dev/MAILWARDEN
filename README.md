@@ -35,10 +35,29 @@ The dashboard can also load the sample mail and threat feed. Wait for the sample
 the feed if you want to watch the retro-hunt. Select any recent run to see its timeline and report.
 **Verify trace** checks the saved hash chain after the run finishes.
 
-For attachments with strong static execution indicators, the agent queues **Recorded sandbox review**.
-Approve it on the dashboard or with `python -m mailwarden approve <id>`, then open **Sandbox review**
-in Run history. The synthetic demo invoice has a hash-matched simulated recording. Other attachments
-return **No sandbox connected**. The review keeps a separate trace and can only raise the reported risk.
+To check your own mail, select **Check an email** and choose an exported `.eml` up to 25 MB.
+The report opens automatically when the check finishes. Uploading the same bytes opens the saved run.
+Use **Run history** and **Load older runs** to revisit reports across restarts. **Set up sign-in**
+adds a password for the local workspace while retaining its existing reports.
+
+### External sandbox results
+
+For attachments with strong static execution indicators, Mailwarden offers an approval-gated review.
+The sample invoice uses a clearly labeled simulated recording.
+
+To review real results, click **Connect sandbox**. A trusted external sandbox can write completed results
+to the `sandbox-results` folder in your state directory (default `data/sandbox-results`). Name each file
+`<sha256>.json`, using the attachment SHA-256 shown on its approval card. Alternatively use
+**Import result JSON**. The file must contain the matching lowercase digest and a list of supported findings.
+
+```json
+{"sha256": "64 lowercase hexadecimal characters from the approval card", "findings": ["malware_detected"]}
+```
+
+Supported codes are `malware_detected`, `unexpected_child_process` and `unexpected_network_activity`.
+The attachment remains local and sandbox execution is managed separately. Once a matching result arrives,
+approve the review and open **Sandbox review** in Run history. The follow-up score can increase.
+An empty findings list leaves the score as it was.
 
 Or drop your own `.eml` files into `mailbox/inbox`. A `.txt` file there is treated as a forwarded text message,
 as is `python -m mailwarden forward "..."`. With `MAILWARDEN_INTAKE_SECRET` set, signed requests in the WhatsApp

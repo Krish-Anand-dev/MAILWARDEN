@@ -13,6 +13,8 @@ import os
 import re
 import secrets
 import threading
+from tempfile import NamedTemporaryFile
+from urllib.parse import parse_qs, urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -21,14 +23,17 @@ from ..agent.assist import remove_drafts
 from ..demo import write_feed, write_samples
 from ..intake import MAX_BODY, deliver, signature_ok, texts_from
 from ..killswitch import KillSwitch
-from ..mail.mailbox import Mailbox, MailboxError
+from ..mail.mailbox import Mailbox, MailboxError, message_id
+from ..mail.parse import MAX_BYTES
 from ..memory import Memory
 from ..policy import load_policy
-from ..sandbox import TOOL as SANDBOX_TOOL, review_text
+from ..sandbox import MAX_REPORT_BYTES, TOOL as SANDBOX_TOOL, SandboxResults, review_text
 from ..store import Store
 from ..trace import describe, read_trace, verify
+from .auth import OwnerAccess, cookie
 
 PAGE = Path(__file__).with_name("page.html")
+LOGIN = Path(__file__).with_name("login.html")
 RUNS_SHOWN = 20
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 
@@ -50,7 +55,7 @@ def run_summary(path: Path) -> dict | None:
             elif (record["type"] == "tool_result" and payload.get("tool") == SANDBOX_TOOL
                   and payload.get("status") == "ok"):
                 summary["sandbox_status"] = payload["data"]["status"]
-                if summary["sandbox_status"] == "recorded" and payload["data"]["score"] is not None:
+                if summary["sandbox_status"] in ("recorded", "external_report") and payload["data"]["score"] is not None:
                     summary["verdict"], summary["score"] = payload["data"]["verdict"], payload["data"]["score"]
             elif record["type"] == "run_finished":
                 summary["status"] = payload.get("status", "done")
@@ -68,22 +73,70 @@ class Monitor:
         self.model = model
         self.store = Store(self.state_dir)
         self.switch = KillSwitch(self.state_dir)
+        self.owner = OwnerAccess(self.store)
+        self.sandbox = SandboxResults(self.state_dir)
         self.token = secrets.token_urlsafe(24)
         self._lock = threading.Lock()
 
+    def history(self, before: str = "") -> dict | None:
+        # Run IDs break timestamp ties. A cursor keeps a new run from shifting an older page.
+        traces = []
+        for path in (self.state_dir / "traces").glob("*.jsonl"):
+            try:
+                traces.append((path.stat().st_mtime_ns, path.stem, path))
+            except FileNotFoundError:
+                continue
+        traces.sort(reverse=True)
+        if before:
+            cursor = next((i for i, (_, run_id, _) in enumerate(traces) if run_id == before), None)
+            if cursor is None:
+                return None
+            traces = traces[cursor + 1:]
+        page = traces[:RUNS_SHOWN]
+        runs = [run for run in (run_summary(path) for _, _, path in page) if run]
+        return {"runs": runs, "next": page[-1][1] if len(traces) > RUNS_SHOWN else ""}
+
+    def run(self, run_id: str) -> dict | None:
+        if not _ID.fullmatch(run_id):
+            return None
+        return run_summary(self.state_dir / "traces" / f"{run_id}.jsonl")
+
+    def queue_mail(self, raw: bytes) -> dict:
+        key = message_id(raw)
+        with self._lock:
+            existing = self.store.message_run(key)
+            if existing:
+                if existing["status"] == "processing":
+                    return {"message_id": key, "message": "This email is already being checked."}
+                return {"message_id": key, "run_id": existing["run_id"], "message": "This email already has a run."}
+            inbox = Mailbox(self.mail_dir).root / "inbox"
+            target = inbox / f"upload-{key}.eml"
+            if not target.exists():
+                with NamedTemporaryFile(dir=inbox, suffix=".tmp", delete=False) as handle:
+                    temporary = Path(handle.name)
+                    try:
+                        handle.write(raw)
+                        handle.close()
+                        os.replace(temporary, target)
+                    finally:
+                        temporary.unlink(missing_ok=True)
+            return {"message_id": key, "message": "Email queued. The report will open when the check finishes."}
+
     def state(self) -> dict:
-        traces = sorted((self.state_dir / "traces").glob("*.jsonl"),
-                        key=lambda p: p.stat().st_mtime_ns, reverse=True)[:RUNS_SHOWN]
+        history = self.history()
         approvals = [{"id": a["id"], "tool": a["tool"],
                       "target": a["args"].get("indicator") or a["args"].get("message_id", ""),
                       "attachment": a["args"].get("attachment_id", ""),
+                      "sha256": a["args"].get("sha256", ""),
+                      "sandbox_status": self.sandbox.status(a["args"]["sha256"]) if a["tool"] == SANDBOX_TOOL else "",
                       "why": ", ".join(e["title"] for e in a["evidence"]) or "requested"}
                      for a in self.store.approvals("pending")]
         reversible = [{"token": u["token"], "tool": u["tool"], "message_id": u["args"]["message_id"]}
                       for u in self.store.undo_entries()]
         return {"stopped": self.switch.engaged(), "model": self.model, "spent_today": self.store.spent_today(),
                 "daily_limit": load_policy().limits["max_usd_per_day"],
-                "runs": [s for s in map(run_summary, traces) if s], "approvals": approvals, "undo": reversible}
+                **history, "approvals": approvals, "undo": reversible, "sign_in_enabled": self.owner.enabled(),
+                "sandbox_connected": self.sandbox.connected()}
 
     def report(self, run_id: str) -> str | None:
         if not _ID.fullmatch(run_id):
@@ -91,8 +144,6 @@ class Monitor:
         path = self.state_dir / "reports" / f"{run_id}.md"
         if path.is_file():
             return path.read_text(encoding="utf-8")
-        if not run_id.startswith("approval-"):
-            return None
         trace = self.state_dir / "traces" / f"{run_id}.jsonl"
         result = verify(trace)
         if not result.ok or not result.complete:
@@ -101,7 +152,19 @@ class Monitor:
             records = iter(read_trace(trace))
             start = next(records)["payload"]
             if start.get("reason") != "sandbox_review":
-                return None
+                summary = self.run(run_id)
+                if not summary:
+                    return None
+                status = summary["status"]
+                if status == "halted":
+                    note = "The kill switch interrupted this investigation. Resume the agent to continue processing."
+                elif status == "failed":
+                    note = "The investigation ended with an error. See Live trace for the recorded failure."
+                elif run_id.startswith("approval-"):
+                    note = "This run records an operator decision. See Live trace for the action and result."
+                else:
+                    note = "The full report was unavailable. See Live trace for the checks and actions that completed."
+                return f"# Run summary\n\n{note}\n\nRun: {run_id}\nStatus: {status}"
             for record in records:
                 item = record["payload"]
                 if record["type"] == "tool_result" and item.get("tool") == SANDBOX_TOOL:
@@ -128,6 +191,12 @@ class Monitor:
             self.switch.release()
             return True, "resumed"
         with self._lock:  # one change at a time
+            if action == "sandbox" and value in ("connect", "disconnect"):
+                try:
+                    self.sandbox.set_connected(value == "connect")
+                    return True, "Sandbox results folder connected." if value == "connect" else "Sandbox results folder disconnected."
+                except OSError:
+                    return False, "Could not update the sandbox results folder."
             if action in ("demo", "demo-feed") and not value:
                 if self.switch.engaged():
                     return False, "The kill switch is on. Resume first."
@@ -179,8 +248,45 @@ class Monitor:
                 self.end_headers()
                 self.wfile.write(body)
 
-            def _json(self, code: int, value: dict):
-                self._send(code, json.dumps(value).encode(), "application/json")
+            def _json(self, code: int, value: dict, extra: dict | None = None):
+                self._send(code, json.dumps(value).encode(), "application/json", extra)
+
+            def _signed_in(self) -> bool:
+                return monitor.owner.authenticated(self.headers.get("Cookie", ""))
+
+            def _limited_body(self, maximum: int) -> bytes | None:
+                length = self.headers.get("Content-Length", "")
+                if not re.fullmatch(r"[0-9]{1,9}", length) or not 0 < int(length) <= maximum:
+                    self._json(400 if length == "0" else 413, {"error": "The request is empty or too large."})
+                    return None
+                self.connection.settimeout(10)
+                try:
+                    body = self.rfile.read(int(length))
+                except OSError:
+                    body = b""
+                if len(body) != int(length):
+                    self._json(400, {"error": "The request was incomplete."})
+                    return None
+                return body
+
+            def _sign_in(self, setup: bool):
+                authorization = monitor.token if setup else monitor.owner.login_token
+                given = self.headers.get("X-Mailwarden-Token", "")
+                if not secrets.compare_digest(given.encode(), authorization.encode()):
+                    return self._json(403, {"error": "Reload the page and try again."})
+                body = self._limited_body(2048)
+                if body is None:
+                    return
+                try:
+                    password = json.loads(body)["password"]
+                    if not isinstance(password, str):
+                        raise ValueError()
+                except (ValueError, KeyError, TypeError):
+                    return self._json(400, {"error": "Enter a password."})
+                status, value = monitor.owner.sign_in(password, setup=setup)
+                if status != 200:
+                    return self._json(status, {"error": value})
+                return self._json(200, {"message": "Signed in."}, {"Set-Cookie": cookie(value)})
 
             def _local(self) -> bool:
                 # Stops another website from reaching the monitor through a name that points here.
@@ -192,13 +298,26 @@ class Monitor:
                     return self._json(403, {"error": "wrong host"})
                 if self.path == "/":
                     nonce = secrets.token_urlsafe(12)
-                    page = PAGE.read_text(encoding="utf-8").replace("__TOKEN__", monitor.token).replace("__NONCE__", nonce)
+                    locked = monitor.owner.enabled() and not self._signed_in()
+                    template = LOGIN if locked else PAGE
+                    token = monitor.owner.login_token if locked else monitor.token
+                    page = template.read_text(encoding="utf-8").replace("__TOKEN__", token).replace("__NONCE__", nonce)
                     policy = (f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
                               "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
                     return self._send(200, page.encode(), "text/html; charset=utf-8",
                                       {"Content-Security-Policy": policy})
+                if monitor.owner.enabled() and not self._signed_in():
+                    return self._json(401, {"error": "Sign in to view this workspace."})
                 if self.path == "/api/state":
                     return self._json(200, monitor.state())
+                url = urlsplit(self.path)
+                if url.path == "/api/history":
+                    before = parse_qs(url.query).get("before", [""])[0]
+                    page = monitor.history(before) if not before or _ID.fullmatch(before) else None
+                    return self._json(200, page) if page is not None else self._json(404, {"error": "History page unavailable."})
+                if self.path.startswith("/api/run/"):
+                    run = monitor.run(self.path.rsplit("/", 1)[1])
+                    return self._json(200, run) if run else self._json(404, {"error": "Run unavailable."})
                 if self.path.startswith("/api/report/"):
                     text = monitor.report(self.path.rsplit("/", 1)[1])
                     return self._json(200, {"text": text}) if text else self._json(404, {"error": "no report"})
@@ -225,9 +344,46 @@ class Monitor:
             def do_POST(self):
                 if self.path == "/intake/forward" and self._local():
                     return self._intake()
-                given = self.headers.get("X-Mailwarden-Token", "")
-                if not self._local() or not secrets.compare_digest(given.encode(), monitor.token.encode()):
+                if not self._local():
                     return self._json(403, {"error": "not allowed"})
+                if self.path == "/api/auth/login":
+                    return self._sign_in(setup=False)
+                if monitor.owner.enabled() and not self._signed_in():
+                    return self._json(401, {"error": "Sign in to view this workspace."})
+                given = self.headers.get("X-Mailwarden-Token", "")
+                if not secrets.compare_digest(given.encode(), monitor.token.encode()):
+                    return self._json(403, {"error": "not allowed"})
+                if self.path == "/api/auth/setup":
+                    return self._sign_in(setup=True)
+                if self.path == "/api/auth/logout":
+                    monitor.owner.sign_out()
+                    return self._json(200, {"message": "Signed out."}, {"Set-Cookie": cookie("")})
+                if self.path == "/api/sandbox/import":
+                    body = self._limited_body(MAX_REPORT_BYTES)
+                    if body is None:
+                        return
+                    try:
+                        with monitor._lock:
+                            if not monitor.sandbox.connected():
+                                return self._json(409, {"error": "Connect the sandbox results folder first."})
+                            digest = monitor.sandbox.import_report(body)
+                        return self._json(200, {"message": "Sandbox report imported.", "sha256": digest})
+                    except ValueError as error:
+                        return self._json(400, {"error": str(error)})
+                    except OSError:
+                        return self._json(500, {"error": "Could not save the sandbox report."})
+                if self.path == "/api/mail":
+                    if monitor.switch.engaged():
+                        return self._json(409, {"error": "Resume Mailwarden before checking another email."})
+                    if self.headers.get("Content-Type") != "message/rfc822":
+                        return self._json(415, {"error": "Select an .eml email file."})
+                    body = self._limited_body(MAX_BYTES)
+                    if body is None:
+                        return
+                    try:
+                        return self._json(200, monitor.queue_mail(body))
+                    except OSError:
+                        return self._json(500, {"error": "Could not save the email to the inbox."})
                 parts = self.path.strip("/").split("/")
                 if len(parts) not in (2, 3) or parts[0] != "api":
                     return self._json(404, {"error": "not found"})

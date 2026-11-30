@@ -1,6 +1,7 @@
 """The monitor page, its kill switch and its defences, plus the demonstration mail."""
 
 import asyncio
+import hashlib
 import json
 import urllib.error
 import urllib.request
@@ -9,8 +10,9 @@ from mailwarden.__main__ import approve
 from mailwarden.demo import write_feed, write_samples
 from mailwarden.monitor import Monitor, start
 from mailwarden.sandbox import DEMO_ATTACHMENT, TOOL
-from mailwarden.trace import read_trace, verify
+from mailwarden.trace import TraceWriter, read_trace, verify
 
+from .mailkit import make_email
 from .test_agent import PHISH, PLAIN, AgentHarness
 
 
@@ -23,21 +25,103 @@ class MonitorTests(AgentHarness):
         self.addCleanup(server.shutdown)
         self.base = f"http://127.0.0.1:{server.server_address[1]}"
 
-    async def fetch(self, path, post=False, token=None, host=None):
+    async def fetch(self, path, post=False, token=None, host=None, *, body=b'', content_type=None, session=None):
         def go():
             headers = {}
             if token:
                 headers["X-Mailwarden-Token"] = token
             if host:
                 headers["Host"] = host
+            if content_type:
+                headers["Content-Type"] = content_type
+            if session:
+                headers["Cookie"] = session
             request = urllib.request.Request(self.base + path, headers=headers, method="POST" if post else "GET",
-                                             data=b"" if post else None)
+                                             data=body if post else None)
             try:
                 with urllib.request.urlopen(request, timeout=10) as response:
                     return response.status, response.read().decode(), dict(response.headers)
             except urllib.error.HTTPError as error:
-                return error.code, error.read().decode(), dict(error.headers)
+                with error:
+                    return error.code, error.read().decode(), dict(error.headers)
         return await asyncio.to_thread(go)
+
+    async def test_sign_in_protects_saved_history_reports_and_uploads(self):
+        password = json.dumps({"password": "test-owner-password-unique"}).encode()
+        status, _, headers = await self.fetch("/api/auth/setup", True, self.monitor.token, body=password)
+        self.assertEqual(status, 200)
+        self.assertIn("HttpOnly", headers["Set-Cookie"])
+        self.assertIn("SameSite=Strict", headers["Set-Cookie"])
+        session = headers["Set-Cookie"].split(";", 1)[0]
+        report = f"/api/report/{self.outcome.run_id}"
+        for route in ("/api/state", "/api/history", f"/api/run/{self.outcome.run_id}", report,
+                      f"/api/trace/{self.outcome.run_id}"):
+            self.assertEqual((await self.fetch(route))[0], 401)
+        self.assertEqual((await self.fetch("/api/mail", True, self.monitor.token))[0], 401)
+        self.assertEqual((await self.fetch(report, session=session))[0], 200)
+        status, page, _ = await self.fetch("/")
+        self.assertEqual(status, 200)
+        self.assertNotIn(self.monitor.token, page)
+        self.assertIn("Sign in to Mailwarden", page)
+        self.assertEqual((await self.fetch("/api/auth/logout", True, self.monitor.token, session=session))[0], 200)
+        self.assertEqual((await self.fetch(report, session=session))[0], 401)
+        restarted = Monitor(self.root / "state", self.mailbox.root, approve)
+        self.assertTrue(restarted.owner.enabled())
+        status, _ = restarted.owner.sign_in("test-owner-password-unique", setup=False)
+        self.assertEqual(status, 200)
+
+    async def test_upload_checks_a_new_email_and_duplicate_opens_its_saved_run(self):
+        raw = make_email(**{**PLAIN, "subject": "New local upload"})
+        token = self.monitor.token
+        self.assertEqual((await self.fetch("/api/mail", True, body=raw, content_type="message/rfc822"))[0], 403)
+        self.assertEqual((await self.fetch("/api/mail", True, token, body=raw, content_type="text/plain"))[0], 415)
+        status, body, _ = await self.fetch("/api/mail", True, token, body=raw, content_type="message/rfc822")
+        self.assertEqual(status, 200)
+        key = json.loads(body)["message_id"]
+        (new_run,) = await self.agent_.drain()
+        self.assertEqual(new_run.message_id, key)
+        self.assertEqual((await self.fetch(f"/api/report/{new_run.run_id}"))[0], 200)
+        _, repeated, _ = await self.fetch("/api/mail", True, token, body=raw, content_type="message/rfc822")
+        self.assertEqual(json.loads(repeated)["run_id"], new_run.run_id)
+        self.assertEqual(await self.agent_.drain(), [])
+
+    async def test_saved_runs_are_accessible_past_the_first_page(self):
+        for number in range(24):
+            run_id = f"history-{number:02}"
+            writer = TraceWriter(self.monitor.state_dir / "traces" / f"{run_id}.jsonl", run_id)
+            writer.write("run_started", {"message_id": f"m_{number}", "reason": "new_mail"})
+            writer.write("run_finished", {"status": "halted"})
+        _, body, _ = await self.fetch("/api/state")
+        first = json.loads(body)
+        self.assertEqual(len(first["runs"]), 20)
+        _, body, _ = await self.fetch(f"/api/history?before={first['next']}")
+        rest = json.loads(body)
+        self.assertEqual(len(rest["runs"]), 5)
+        self.assertEqual(rest["next"], "")
+        self.assertIn(self.outcome.run_id, {row["run_id"] for row in rest["runs"]})
+        _, summary, _ = await self.fetch("/api/report/history-00")
+        self.assertIn("kill switch interrupted", json.loads(summary)["text"])
+
+    async def test_connected_sandbox_waits_for_matching_import(self):
+        payload = b"Synthetic local sandbox report test"
+        _, original = await self.handle(name="external", headers=PLAIN["headers"],
+                                        attachments=[("invoice.pdf.js", payload)])
+        token = self.monitor.token
+        self.assertEqual((await self.fetch("/api/sandbox/connect", True, token))[0], 200)
+        approval = next(a for a in self.monitor.state()["approvals"] if a["tool"] == TOOL)
+        self.assertEqual(approval["sandbox_status"], "waiting")
+        approve_path = f"/api/approve/{approval['id']}"
+        self.assertEqual((await self.fetch(approve_path, True, token))[0], 409)
+        self.assertEqual(self.monitor.store.approval(approval["id"])["status"], "pending")
+        report = {"sha256": hashlib.sha256(payload).hexdigest(), "findings": ["malware_detected", "unexpected_child_process"]}
+        self.assertEqual((await self.fetch("/api/sandbox/import", True, token, body=b"{}"))[0], 400)
+        self.assertEqual((await self.fetch("/api/sandbox/import", True, token, body=json.dumps(report).encode()))[0], 200)
+        self.assertEqual((await self.fetch(approve_path, True, token))[0], 200)
+        result = next(run for run in self.monitor.state()["runs"] if run["reason"] == "sandbox_review")
+        self.assertEqual(result["sandbox_status"], "external_report")
+        self.assertGreater(result["score"], original.score)
+        _, body, _ = await self.fetch(f"/api/report/{result['run_id']}")
+        self.assertIn("Imported external sandbox report", json.loads(body)["text"])
 
     async def test_page_and_state_show_the_run(self):
         status, page, headers = await self.fetch("/")

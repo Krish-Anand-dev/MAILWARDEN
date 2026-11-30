@@ -153,6 +153,12 @@
     color:var(--ink); padding:20px; box-shadow:0 16px 50px #101a2866 }
   dialog::backdrop { background:#13213080 }
   dialog p { margin-block:10px 14px; overflow-wrap:anywhere }
+  dialog label { display:grid; gap:6px; font-weight:700 }
+  dialog input { width:100%; font:inherit; padding:9px; border:1px solid var(--line); border-radius:5px }
+  .field-message { color:var(--red); margin-top:8px }
+  .primary-module { background:linear-gradient(145deg,#fff6ef,#f9ddcb); border-color:#bc8972 }
+  .history-more { margin-top:11px }
+  .sandbox-hash { user-select:all }
   dialog menu { padding:0; margin:0; display:flex; justify-content:flex-end; gap:10px }
   @media (max-width:1040px) {
     .wrap { width:calc(100% - 40px) }
@@ -187,6 +193,8 @@
     <a class="brand" href="#"><span class="mark" aria-hidden="true">✉</span> Mailwarden</a>
     <div class="controls">
       <div class="state label" id="stateBadge"><span class="light" aria-hidden="true"></span><span id="state" role="status">Connecting</span></div>
+      <button class="btn" id="setupSignIn">Set up sign-in</button>
+      <button class="btn" id="signOut" hidden>Sign out</button>
       <button class="btn" id="resume" hidden>Resume</button>
       <button class="btn" id="stop" disabled>Stop everything</button>
     </div>
@@ -201,6 +209,8 @@
     <div class="lane intake">
       <span class="wire a" aria-hidden="true"></span><span class="wire b" aria-hidden="true"></span>
       <h2 class="label lane-title">Inputs</h2>
+      <input type="file" id="emailFile" accept=".eml,message/rfc822" hidden>
+      <button class="module primary-module" id="uploadMail" disabled><span class="module-icon" aria-hidden="true">↥</span><span><strong>Check an email</strong><small>Choose an .eml file</small></span><span class="light" aria-hidden="true"></span></button>
       <button class="module" id="demo" disabled><span class="module-icon" aria-hidden="true">↧</span><span><strong>Load sample mail</strong><small>Eight synthetic messages</small></span><span class="light module-light" aria-hidden="true"></span></button>
       <button class="module" id="feed" disabled><span class="module-icon" aria-hidden="true">≋</span><span><strong>Add sample threat feed</strong><small>Recheck earlier mail</small></span><span class="light" aria-hidden="true"></span></button>
       <a class="module" href="#history"><span class="module-icon" aria-hidden="true">≡</span><span><strong>Run history</strong><small>Investigations and decisions</small></span><span class="count" id="runCount">–</span></a>
@@ -248,10 +258,20 @@
       <section class="panel" id="history" tabindex="-1" aria-labelledby="historyTitle">
         <div class="panel-head"><h2 id="historyTitle">Run history</h2><button class="btn" id="filter" aria-pressed="false">Threats only</button></div>
         <ul class="scroll" id="runs"><li class="quiet">Waiting for mail.</li></ul>
+        <button class="btn history-more" id="olderRuns" hidden>Load older runs</button>
       </section>
       <section class="panel" id="decisions" tabindex="-1" aria-labelledby="approvalTitle">
         <div class="panel-head"><h2 id="approvalTitle">Needs your approval</h2></div>
         <ul class="scroll" id="approvals"><li class="quiet">Nothing is waiting.</li></ul>
+      </section>
+      <section class="panel" id="sandboxPanel" aria-labelledby="sandboxTitle">
+        <div class="panel-head"><h2 id="sandboxTitle">Sandbox results</h2><span class="panel-meta" id="sandboxState">Disconnected</span></div>
+        <p class="quiet">Connect the local results folder to review completed reports from your external sandbox.</p>
+        <div class="inline-controls history-more">
+          <button class="btn" id="sandboxConnect">Connect sandbox</button>
+          <button class="btn" id="sandboxImport" hidden>Import result JSON</button>
+          <input type="file" id="sandboxFile" accept=".json,application/json" hidden>
+        </div>
       </section>
       <section class="panel" id="actions" tabindex="-1" aria-labelledby="undoTitle">
         <div class="panel-head"><h2 id="undoTitle">Actions you can undo</h2></div>
@@ -260,6 +280,16 @@
     </div>
   </div>
 </main>
+<dialog id="signInDialog" aria-labelledby="signInTitle">
+  <h2 id="signInTitle">Set up local sign-in</h2>
+  <p>This password protects the reports and history in this Mailwarden workspace.</p>
+  <form id="setupForm">
+    <label>Password <input id="setupPassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+    <p class="quiet">Use at least 12 characters.</p>
+    <p class="field-message" id="setupError" role="status"></p>
+    <menu><button class="btn" type="button" id="cancelSetup">Cancel</button><button class="btn" id="saveSetup">Enable sign-in</button></menu>
+  </form>
+</dialog>
 <dialog id="approvalDialog" aria-labelledby="confirmTitle">
   <h2 id="confirmTitle">Approve this action?</h2>
   <p id="confirmDetail"></p>
@@ -286,6 +316,28 @@ let refreshing = false;
 let reportVersion = 0;
 let traceVersion = 0;
 let approvalId = null;
+let older = [];
+let nextCursor = null;
+let pinned = null;
+let waitingForMessage = "";
+let reportKey = "";
+let loadingHistory = false;
+
+function allRuns() {
+  const runs = new Map();
+  for (const run of [...(state?.runs || []), ...older, ...(pinned ? [pinned] : [])]) {
+    if (!runs.has(run.run_id)) runs.set(run.run_id, run);
+  }
+  return [...runs.values()];
+}
+
+function currentRun() {
+  if (!selected && waitingForMessage) {
+    return state?.runs.find(run => run.message_id === waitingForMessage && run.reason === "new_mail");
+  }
+  return allRuns().find(run => run.run_id === selected) ||
+    state?.runs.find(run => run.message_id !== "approval") || state?.runs[0];
+}
 
 function setText(id, text) {
   const node = el(id);
@@ -298,14 +350,18 @@ function jump(id) {
   panel.focus({preventScroll:true});
 }
 
-async function post(path, control) {
+async function post(path, control, options = {}) {
   if (pending.has(path)) return;
   pending.add(path);
   control.disabled = true;
   try {
-    const reply = await fetch(path, {method:"POST", headers:{"X-Mailwarden-Token":token}});
+    const headers = {"X-Mailwarden-Token":token};
+    if (options.contentType) headers["Content-Type"] = options.contentType;
+    const reply = await fetch(path, {method:"POST", headers, body:options.body});
+    if (reply.status === 401) { location.reload(); return; }
     const body = await reply.json();
     setText("feedback", (reply.ok ? body.message : body.error) || "The monitor could not complete the action.");
+    if (reply.ok && options.onSuccess) await options.onSuccess(body);
   } catch {
     setText("feedback", "Could not reach the monitor.");
   } finally {
@@ -345,8 +401,11 @@ function list(id, items, empty, draw) {
 
 function renderHistory() {
   if (!state) return;
-  const runs = (threatsOnly ? state.runs.filter(isThreat) : state.runs).map(({steps, ...run}) => run);
-  list("runs", runs, threatsOnly ? "No threats in recent runs." : "No runs yet.", (row, run) => {
+  const entries = allRuns();
+  const runs = (threatsOnly ? entries.filter(isThreat) : entries).map(({steps, ...run}) => run);
+  const current = currentRun();
+  el("olderRuns").hidden = !(nextCursor ?? state.next);
+  list("runs", runs, threatsOnly ? "No threats in the loaded runs." : "No runs yet.", (row, run) => {
     const control = make("button", "", "run");
     control.dataset.key = run.run_id;
     const verdict = run.verdict || run.sandbox_status || run.status;
@@ -359,12 +418,12 @@ function renderHistory() {
     row.append(control);
   });
   for (const control of el("runs").querySelectorAll("button")) {
-    control.setAttribute("aria-pressed", String(control.dataset.key === selected));
+    control.setAttribute("aria-pressed", String(control.dataset.key === current?.run_id));
   }
 }
 
 function renderTrace() {
-  const shown = state.runs.find(run => run.run_id === selected) || state.runs[0];
+  const shown = currentRun();
   const changed = displayedRun !== shown?.run_id;
   if (changed) {
     displayedRun = shown?.run_id;
@@ -383,16 +442,28 @@ function renderTrace() {
   el("verify").disabled = !shown || shown.status === "running" || pending.has("/api/trace/" + shown.run_id);
 }
 
-async function selectRun(run, reveal = false) {
-  const version = ++reportVersion;
+function selectRun(run, reveal = false) {
   selected = run?.run_id || null;
+  pinned = run || null;
+  waitingForMessage = "";
+  reportKey = "";
   renderHistory();
   renderTrace();
-  setText("reportRun", run?.run_id || "");
-  setText("report", run ? "Loading report…" : "Select a run to read its evidence and actions.");
-  el("reportBox").scrollTop = 0;
+  loadReport(currentRun());
   if (reveal) jump("reportPanel");
-  if (!run) return;
+}
+
+async function loadReport(run) {
+  const key = run ? run.run_id + ":" + run.status : waitingForMessage || "empty";
+  if (key === reportKey) return;
+  reportKey = key;
+  const version = ++reportVersion;
+  setText("reportRun", run?.run_id || "");
+  setText("report", run ? (run.status === "running" ? "Checking this email. Its report will appear here." : "Loading report…") :
+    (waitingForMessage ? "Email queued. Its report will appear here when the check finishes." :
+      "Check an email to see its report here."));
+  el("reportBox").scrollTop = 0;
+  if (!run || run.status === "running") return;
   try {
     const reply = await fetch("/api/report/" + encodeURIComponent(run.run_id));
     const text = reply.ok ? (await reply.json()).text : reply.status === 404 ?
@@ -407,7 +478,7 @@ async function selectRun(run, reveal = false) {
 function showApproval(approval) {
   approvalId = approval.id;
   const detail = approval.tool === "run_in_sandbox" ?
-    "Review the saved sandbox result for attachment " + approval.attachment + " on " + approval.target +
+    "Review the sandbox status for attachment " + approval.attachment + " on " + approval.target +
     ". The attachment stays in the mailbox. " + approval.why :
     words(approval.tool) + " " + approval.target + ". " + approval.why;
   setText("confirmDetail", detail);
@@ -426,7 +497,13 @@ function render() {
     "Waiting for mail in the local inbox.");
   setText("mode", state.model || "Local console");
   setText("spend", "Model spend $" + state.spent_today.toFixed(5) + " / $" + state.daily_limit.toFixed(2) + " today");
-  setText("runCount", String(state.runs.length));
+  setText("runCount", String(allRuns().length) + ((nextCursor ?? state.next) ? "+" : ""));
+  el("setupSignIn").hidden = state.sign_in_enabled;
+  el("signOut").hidden = !state.sign_in_enabled;
+  el("uploadMail").disabled = state.stopped || pending.has("/api/mail");
+  el("sandboxImport").hidden = !state.sandbox_connected;
+  setText("sandboxState", state.sandbox_connected ? "Results folder connected" : "Disconnected");
+  setText("sandboxConnect", state.sandbox_connected ? "Disconnect sandbox" : "Connect sandbox");
   setText("threatCount", String(state.runs.filter(isThreat).length));
   setText("approvalCount", String(state.approvals.length));
   setText("undoCount", String(state.undo.length));
@@ -442,11 +519,19 @@ function render() {
   renderTrace();
   list("approvals", state.approvals, "Nothing is waiting.", (row, approval) => {
     const details = make("div", "", "sender");
-    const label = approval.tool === "run_in_sandbox" ? "Recorded sandbox review" : words(approval.tool);
+    const label = approval.tool === "run_in_sandbox" ?
+      (approval.sandbox_status === "demo" ? "Recorded sandbox review" : "Attachment sandbox review") : words(approval.tool);
     details.append(make("strong", label), make("div", approval.target +
       (approval.attachment ? " · attachment " + approval.attachment : ""), "quiet"), make("div", approval.why, "quiet"));
     const controls = make("div", "", "row-actions");
     const approve = make("button", "Approve", "btn");
+    if (approval.sha256) {
+      details.append(make("div", "SHA-256 " + approval.sha256, "quiet sandbox-hash"));
+    }
+    if (approval.sandbox_status === "waiting") {
+      approve.disabled = true;
+      details.append(make("div", "Waiting for a matching result JSON.", "quiet"));
+    }
     approve.dataset.key = "approve-" + approval.id;
     approve.onclick = () => showApproval(approval);
     controls.append(approve, actionButton("Reject", "/api/reject/" + approval.id));
@@ -464,21 +549,27 @@ async function refresh() {
   refreshing = true;
   try {
     const reply = await fetch("/api/state");
+    if (reply.status === 401) { location.reload(); return; }
     if (!reply.ok) throw new Error("state unavailable");
-    const data = await reply.json();
-    const previous = state?.runs.find(run => run.run_id === selected);
-    state = data;
+    state = await reply.json();
+    const uploaded = waitingForMessage && state.runs.find(run => run.message_id === waitingForMessage && run.reason === "new_mail");
+    if (uploaded) {
+      selected = uploaded.run_id;
+      pinned = uploaded;
+    }
     render();
-    const current = state.runs.find(run => run.run_id === selected);
-    if (selected && !current) selectRun(null);
-    if (previous?.status === "running" && current && current.status !== "running") selectRun(current);
+    loadReport(currentRun());
+    if (uploaded && uploaded.status !== "running") {
+      waitingForMessage = "";
+      jump("reportPanel");
+    }
   } catch {
     el("board").dataset.state = "offline";
     el("stateBadge").dataset.state = "offline";
     setText("state", "Monitor disconnected");
     setText("operation", "Connection interrupted");
     setText("screenMessage", "Waiting for the local monitor to respond.");
-    el("demo").disabled = el("feed").disabled = true;
+    el("demo").disabled = el("feed").disabled = el("uploadMail").disabled = true;
   } finally {
     refreshing = false;
   }
@@ -513,6 +604,92 @@ function filter(value) {
   el("filter").setAttribute("aria-pressed", String(value));
   renderHistory();
 }
+
+el("uploadMail").onclick = () => el("emailFile").click();
+el("emailFile").onchange = () => {
+  const file = el("emailFile").files[0];
+  el("emailFile").value = "";
+  if (!file) return;
+  if (!/\.eml$/i.test(file.name) || !file.size || file.size > 25 * 1024 * 1024) {
+    setText("feedback", "Choose a nonempty .eml file up to 25 MB.");
+    return;
+  }
+  post("/api/mail", el("uploadMail"), {body:file, contentType:"message/rfc822", onSuccess:async result => {
+    filter(false);
+    if (result.run_id) {
+      const reply = await fetch("/api/run/" + encodeURIComponent(result.run_id));
+      if (reply.ok) {
+        selectRun(await reply.json(), true);
+        return;
+      }
+    }
+    selected = null;
+    pinned = null;
+    waitingForMessage = result.message_id;
+    render();
+    loadReport(currentRun());
+  }});
+};
+
+el("olderRuns").onclick = async () => {
+  const cursor = nextCursor ?? state?.next;
+  if (!cursor || loadingHistory) return;
+  loadingHistory = true;
+  el("olderRuns").disabled = true;
+  try {
+    const reply = await fetch("/api/history?before=" + encodeURIComponent(cursor));
+    if (reply.status === 401) { location.reload(); return; }
+    if (!reply.ok) throw new Error();
+    const page = await reply.json();
+    older.push(...page.runs);
+    nextCursor = page.next;
+    render();
+  } catch {
+    setText("feedback", "Older runs could not be loaded. Refresh to try again.");
+  } finally {
+    loadingHistory = false;
+    el("olderRuns").disabled = false;
+  }
+};
+
+el("setupSignIn").onclick = () => el("signInDialog").showModal();
+el("cancelSetup").onclick = () => el("signInDialog").close();
+el("signInDialog").onclose = () => {
+  el("setupForm").reset();
+  setText("setupError", "");
+};
+el("setupForm").onsubmit = async event => {
+  event.preventDefault();
+  const control = el("saveSetup");
+  control.disabled = true;
+  try {
+    const reply = await fetch("/api/auth/setup", {method:"POST", headers:{
+      "X-Mailwarden-Token":token, "Content-Type":"application/json"
+    }, body:JSON.stringify({password:el("setupPassword").value})});
+    if (reply.ok) location.reload();
+    else setText("setupError", (await reply.json()).error || "Could not set up sign-in.");
+  } catch {
+    setText("setupError", "Could not reach Mailwarden.");
+  } finally {
+    control.disabled = false;
+  }
+};
+el("signOut").onclick = () => post("/api/auth/logout", el("signOut"), {onSuccess:() => location.reload()});
+
+el("sandboxConnect").onclick = () => {
+  if (state) post("/api/sandbox/" + (state.sandbox_connected ? "disconnect" : "connect"), el("sandboxConnect"));
+};
+el("sandboxImport").onclick = () => el("sandboxFile").click();
+el("sandboxFile").onchange = () => {
+  const file = el("sandboxFile").files[0];
+  el("sandboxFile").value = "";
+  if (!file) return;
+  if (!/\.json$/i.test(file.name) || !file.size || file.size > 8192) {
+    setText("feedback", "Choose a result JSON file up to 8 KB.");
+    return;
+  }
+  post("/api/sandbox/import", el("sandboxImport"), {body:file, contentType:"application/json"});
+};
 
 el("threats").onclick = () => filter(true);
 document.querySelector('.intake a[href="#history"]').onclick = () => filter(false);

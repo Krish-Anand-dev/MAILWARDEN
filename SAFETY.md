@@ -24,8 +24,17 @@ in code. None depends on a prompt asking the model to behave.
 
 The approval gate requires a strong static execution indicator for the specific attachment. After approval,
 Mailwarden finds the original attachment by message ID, attachment ID and SHA-256. The matching
-demo recording is simulated and explicitly labeled. Files without a recording return **No sandbox connected**.
+demo recording is simulated and explicitly labeled. A connected local results folder accepts completed
+reports that match the attachment hash and the supported finding codes. The operator supplies trusted
+reports from an external sandbox. A review waits for matching results when connected.
 The follow-up trace can raise the risk score and keeps the original report and mailbox actions in place.
+
+## Local workspace access
+
+Setting a local owner password protects dashboard reports, traces and browser actions. The password is
+stored as a salted hash in the workspace database. Reports are stored on disk and remain available after
+sign-out and restart. The operating system controls direct access to the workspace files. The configured
+signed intake endpoint keeps its own signature check.
 
 ## Kill switch
 

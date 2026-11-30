@@ -21,7 +21,7 @@ from .memory import Memory
 from .monitor import Monitor, start as start_monitor
 from .policy import Gate, RunState, load_policy
 from .store import Store
-from .sandbox import TOOL as SANDBOX_TOOL, original_verdict, review_text, sandbox_tool
+from .sandbox import TOOL as SANDBOX_TOOL, SandboxResults, original_verdict, review_text, sandbox_tool
 from .tools import ToolRegistry
 from .trace import TraceWriter, describe, read_trace, verify
 
@@ -35,6 +35,10 @@ def approve(approval_id: int, state_dir: Path, mailbox: Mailbox, store: Store, s
     if entry is None or entry["status"] not in ("pending", "approved"):
         print(f"Request {approval_id} is not waiting.")
         return 1
+    results = SandboxResults(state_dir)
+    if entry["tool"] == SANDBOX_TOOL and results.status(entry["args"]["sha256"]) == "waiting":
+        print("Waiting for an external sandbox report that matches this attachment hash.")
+        return 1
     if entry["status"] == "pending" and not store.move(approval_id, "pending", "approved", "approved by operator"):
         print(f"Request {approval_id} is not waiting.")
         return 1
@@ -46,7 +50,7 @@ def approve(approval_id: int, state_dir: Path, mailbox: Mailbox, store: Store, s
     if is_sandbox:
         started = {"reason": "sandbox_review", "message_id": entry["args"]["message_id"], "source_run": entry["run_id"]}
         baseline = original_verdict(state_dir / "traces", entry["run_id"])
-        specs.append(sandbox_tool(mailbox, baseline))
+        specs.append(sandbox_tool(mailbox, baseline, results))
     trace.write("run_started", started)
     registry = ToolRegistry(specs)
     agent = Dispatcher(Gate(load_policy(), registry, switch), store, trace)

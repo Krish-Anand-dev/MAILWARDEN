@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS undo (
   how TEXT NOT NULL, at TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS spend (
   day TEXT PRIMARY KEY, usd REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS local_owner (
+  id INTEGER PRIMARY KEY CHECK (id = 1), salt BLOB NOT NULL, digest BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY, run_id TEXT NOT NULL, status TEXT NOT NULL, at TEXT NOT NULL);
 """
@@ -53,6 +55,15 @@ class Store:
                 yield connection
         finally:
             connection.close()
+
+    def local_owner(self) -> tuple[bytes, bytes] | None:
+        with self._db() as db:
+            row = db.execute("SELECT salt, digest FROM local_owner WHERE id = 1").fetchone()
+        return (row["salt"], row["digest"]) if row else None
+
+    def create_local_owner(self, salt: bytes, digest: bytes) -> bool:
+        with self._db() as db:
+            return db.execute("INSERT OR IGNORE INTO local_owner VALUES (1, ?, ?)", (salt, digest)).rowcount == 1
 
     # Actions already carried out.
     def get(self, key: str) -> dict[str, Any] | None:
@@ -118,10 +129,14 @@ class Store:
         with self._db() as db:
             db.execute("DELETE FROM messages WHERE id = ?", (message_id,))
 
-    def message_status(self, message_id: str) -> str | None:
+    def message_run(self, message_id: str) -> dict[str, str] | None:
         with self._db() as db:
-            row = db.execute("SELECT status FROM messages WHERE id = ?", (message_id,)).fetchone()
-        return row["status"] if row else None
+            row = db.execute("SELECT status, run_id FROM messages WHERE id = ?", (message_id,)).fetchone()
+        return dict(row) if row else None
+
+    def message_status(self, message_id: str) -> str | None:
+        run = self.message_run(message_id)
+        return run["status"] if run else None
 
     # Approval queue.
     def request(self, run_id: str, tool: str, args: dict, evidence: list[dict], key: str, hours: int) -> int:
