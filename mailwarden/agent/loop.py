@@ -14,10 +14,11 @@ from pathlib import Path
 
 from ..actions import action_tools
 from ..checks import check_tools
+from ..checks.images import images_in
 from ..dispatcher import POLL_S, Dispatcher
 from ..killswitch import KillSwitch
 from ..mail.mailbox import SETTLE_S, Mailbox, MailboxError
-from ..mail.parse import parse_message
+from ..mail.parse import parse_forwarded, parse_message
 from ..memory import Memory
 from ..policy import Gate, Policy, RunState, load_policy
 from ..scheduling import Calendar
@@ -124,9 +125,11 @@ class Agent:
         return outcome
 
     async def _investigate(self, message_id: str, state: RunState, trace: TraceWriter, reason: str) -> Outcome:
-        message = parse_message(self.mailbox.read(message_id))
+        parse = parse_forwarded if self.mailbox.is_forwarded(message_id) else parse_message
+        message = parse(self.mailbox.read(message_id))
         message.id = message_id
-        trace.write("parsed", {"sender": safe_token(domain_of(message.from_address), 80), "links": len(message.urls), "attachments": len(message.attachments),
+        shown = "forwarded text" if message.source == "forwarded" else safe_token(domain_of(message.from_address), 80)
+        trace.write("parsed", {"sender": shown, "source": message.source, "links": len(message.urls), "attachments": len(message.attachments),
                                "size": message.size, "problems": message.problems})
 
         pending: dict[str, tuple[str, dict]] = {}
@@ -223,7 +226,8 @@ class Agent:
         model = self.model
         for _ in range(MAX_PLANNER_ROUNDS):
             view = {
-                "message": {"links": len(message.urls), "attachments": len(message.attachments),
+                "message": {"source": message.source, "links": len(message.urls),
+                            "attachments": len(message.attachments), "images": len(images_in(message)),
                             "has_hidden_text": bool(message.hidden_text.strip())},
                 "reading": reading.planner_view(),
                 "findings": [{"id": e.id, "title": e.title, "status": e.status, "direction": e.direction}
@@ -258,7 +262,8 @@ class Agent:
                 ran.append(tool)
                 if result.status == "denied" and result.data.get("rule_id") == "budget":
                     break
-        needed = [*REQUIRED, *(["inspect_urls"] if message.urls else []),
+        needed = [*(["decode_qr"] if images_in(message) else []), *REQUIRED,
+                  *(["inspect_urls"] if message.urls else []),
                   *(["analyze_attachment"] if message.attachments else [])]
         for tool in needed:
             if tool not in ran:

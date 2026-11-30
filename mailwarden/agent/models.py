@@ -96,6 +96,8 @@ class OfflineModel:
             wanted.insert(2, "inspect_urls")
         if facts["attachments"]:
             wanted.insert(2, "analyze_attachment")
+        if facts.get("images"):
+            wanted.insert(0, "decode_qr")  # first, so links inside pictures are matched too
         wanted += ["trace_route", "extract_iocs"]
         waiting = [tool for tool in wanted if tool in tools and tool not in view["done"]]
         if waiting:

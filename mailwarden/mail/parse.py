@@ -63,6 +63,7 @@ class ParsedMessage:
     urls: list[Url] = field(default_factory=list)
     attachments: list[Attachment] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
+    source: str = "email"  # email | forwarded
 
     def all_headers(self, name: str) -> list[str]:
         wanted = name.lower()
@@ -110,6 +111,21 @@ def normalise_url(address: str) -> str:
 def find_urls(text: str) -> list[str]:
     defanged = text.replace("[.]", ".").replace("(.)", ".")
     return [normalise_url(match) for match in _URL.findall(strip_invisible(defanged))]
+
+
+def parse_forwarded(raw: bytes) -> ParsedMessage:
+    """A forwarded text message: words and links, with no sender headers to check."""
+    digest = hashlib.sha256(raw).hexdigest()
+    parsed = ParsedMessage(id=f"m_{digest[:16]}", sha256=digest, size=len(raw), source="forwarded")
+    if len(raw) > MAX_TEXT:
+        parsed.problems.append("the text was very long and was cut")
+    body = _decode(raw[:MAX_TEXT], "utf-8", parsed.problems).replace("\x00", "")
+    parsed.invisible_characters = len(INVISIBLE.findall(body))
+    parsed.text = strip_invisible(body).strip()
+    if not parsed.text:
+        parsed.problems.append("no readable text")
+    parsed.urls = [Url(address) for address in dict.fromkeys(find_urls(body))][:MAX_URLS]
+    return parsed
 
 
 def parse_message(raw: bytes) -> ParsedMessage:

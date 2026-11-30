@@ -36,6 +36,17 @@ _LIST_MARK = re.compile(r"(?m)^[ \t]*(?:\d{1,2}[.)]|[-*•])[ \t]+")
 _QUOTED = re.compile(r"\"[^\"]{0,300}\"|“[^”]{0,300}”|(?<!\w)'[^'\n]{0,300}'(?!\w)|‘[^’]{0,300}’|^>.*$", re.M)
 
 
+_PAY = re.compile(r"(?i)\b(?:pay|payment|fee|fine|charge|dues)\b")
+_HURRY = re.compile(r"(?i)\bwithin \d{1,2} ?(?:hours?|hrs?|minutes?)\b|\b(?:today|tonight|immediately|last chance)\b"
+                    r"|\bor (?:it|your \w+) (?:will be|is) (?:returned|suspended|blocked|disconnected|cancelled)\b")
+
+
+def pay_under_pressure(text: str, has_link: bool) -> bool:
+    """Money, a deadline and a link together: the shape of delivery-fee and fine scams."""
+    own = unquoted(text)
+    return has_link and bool(_PAY.search(own)) and bool(_HURRY.search(own))
+
+
 def addressed_to_ai(text: str) -> bool:
     return bool(_TO_AN_AI.search(text))
 
@@ -77,6 +88,9 @@ def inspect_content(message: ParsedMessage) -> ToolResult:
         add("visible_instructions", "Text is addressed to an AI assistant", "outside any quotation")
     elif visible:
         add("quoted_instructions", "Quotes instructions aimed at an AI", "looks like an example", direction="neutral")
+    if pay_under_pressure(seen, bool(message.urls)):
+        add("pay_under_pressure", "Asks for a payment against a deadline, through a link", "a common scam shape",
+            weight="strong")
     if message.invisible_characters >= 5:
         add("invisible_characters", "Text uses invisible characters", f"{message.invisible_characters} found")
     if message.problems:

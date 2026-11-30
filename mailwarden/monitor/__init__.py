@@ -18,6 +18,7 @@ from pathlib import Path
 
 from ..actions import undo
 from ..agent.assist import remove_drafts
+from ..intake import MAX_BODY, deliver, signature_ok, texts_from
 from ..killswitch import KillSwitch
 from ..mail.mailbox import Mailbox, MailboxError
 from ..memory import Memory
@@ -146,7 +147,24 @@ class Monitor:
                     return self._json(200, {"text": text}) if text else self._json(404, {"error": "no report"})
                 self._json(404, {"error": "not found"})
 
+            def _intake(self):
+                secret = os.environ.get("MAILWARDEN_INTAKE_SECRET", "")
+                if not secret:
+                    return self._json(404, {"error": "not found"})
+                length = self.headers.get("Content-Length", "")
+                if not length.isdigit() or int(length) > MAX_BODY:
+                    return self._json(413, {"error": "too large"})
+                body = self.rfile.read(int(length))
+                if not signature_ok(secret, body, self.headers.get("X-Hub-Signature-256", "")):
+                    return self._json(403, {"error": "bad signature"})
+                texts = texts_from(body)
+                for text in texts:
+                    deliver(text, monitor.mail_dir)
+                self._json(200, {"accepted": len(texts)})
+
             def do_POST(self):
+                if self.path == "/intake/forward" and self._local():
+                    return self._intake()
                 given = self.headers.get("X-Mailwarden-Token", "")
                 if not self._local() or not secrets.compare_digest(given.encode(), monitor.token.encode()):
                     return self._json(403, {"error": "not allowed"})

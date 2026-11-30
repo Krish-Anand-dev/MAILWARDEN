@@ -1,6 +1,6 @@
 """A mailbox made of folders, so anyone can run and inspect it without a mail account.
 
-    <root>/inbox        drop .eml files here
+    <root>/inbox        drop .eml files here; .txt files are forwarded text messages
     <root>/quarantine   moved here by the agent, and can be moved back
     <root>/labels.json  labels the agent added
 
@@ -19,7 +19,7 @@ from pathlib import Path
 from .parse import MAX_BYTES
 
 FOLDERS = ("inbox", "quarantine")
-SUFFIX = ".eml"
+SUFFIXES = (".eml", ".txt")
 SETTLE_S = 0.5  # a file this fresh may still be being written
 
 
@@ -44,7 +44,7 @@ class Mailbox:
             raise MailboxError(f"the {folder} folder is not there")
         # Links are skipped, so a message cannot point the agent at another file.
         return sorted(p for p in directory.iterdir()
-                      if p.suffix.lower() == SUFFIX and p.is_file() and not p.is_symlink())
+                      if p.suffix.lower() in SUFFIXES and p.is_file() and not p.is_symlink())
 
     def _id(self, path: Path) -> str | None:
         try:
@@ -86,6 +86,10 @@ class Mailbox:
             raise MailboxError("there is no such message")
         with found[1].open("rb") as handle:
             return handle.read(MAX_BYTES + 1)
+
+    def is_forwarded(self, wanted: str) -> bool:
+        found = self.find(wanted)
+        return bool(found) and found[1].suffix.lower() == ".txt"
 
     def move(self, wanted: str, source: str, target: str) -> int:
         """Move every copy of a message. Returns how many moved; never overwrites a file."""

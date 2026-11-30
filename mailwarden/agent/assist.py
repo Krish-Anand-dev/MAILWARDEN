@@ -47,7 +47,7 @@ def conflict_evidence(message: ParsedMessage) -> list[Evidence]:
 
 def next_step(message: ParsedMessage, verdict: Verdict) -> tuple[str, dict] | None:
     """Which helpful action fits, if any. Suspicious mail is never answered."""
-    if verdict.label not in ("no_threat_found", "needs_review"):
+    if verdict.label not in ("no_threat_found", "needs_review") or message.source != "email":
         return None
     arguments = {"message_id": message.id}
     if invite_problems(message):

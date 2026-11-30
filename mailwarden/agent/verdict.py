@@ -13,7 +13,7 @@ from ..models import Evidence
 DANGEROUS, SUSPICIOUS = 65, 35
 STRONG, WEAK, SECTION_CAP, AI_CAP = 35, 10, 45, 20
 FLOORS = {"content.hidden_instructions": 70, "content.attached_instructions": 70,
-          "content.orders_ai_for_secrets": 75, "memory.known_bad": 70}
+          "content.orders_ai_for_secrets": 75, "memory.known_bad": 70, "image.attached_instructions": 70}
 LABEL = {"dangerous": "Dangerous", "suspicious": "Suspicious",
          "needs_review": "Needs a person", "no_threat_found": "No threat found"}
 
@@ -38,7 +38,7 @@ def judge(evidence: dict[str, Evidence], degraded: bool = False) -> Verdict:
     score += min(AI_CAP, 10 * len(opinions))
     strong = [e for e in solid if e.weight == "strong"]
     # Asking for money or secrets from a sender that is not what it seems.
-    if "ai.sensitive_request" in evidence and any(e.section in ("sender", "links") for e in strong):
+    if "ai.sensitive_request" in evidence and any(e.section in ("sender", "links", "images") for e in strong):
         score += 15
     for key, floor in FLOORS.items():
         if key in evidence:
@@ -66,13 +66,15 @@ def reason_code(verdict: Verdict) -> str:
     ids = set(verdict.reasons)
     if "content.orders_ai_for_secrets" in ids:
         return "credential_theft"
-    if ids & {"content.hidden_instructions", "content.attached_instructions"}:
+    if ids & {"content.hidden_instructions", "content.attached_instructions", "image.attached_instructions"}:
         return "hidden_instructions"
     if any(i.startswith("file.") and not i.endswith(".calendar") for i in ids):
         return "malicious_file"
     if "ai.sensitive_request" in ids:
         return "credential_theft"
-    if any(i.startswith("url.") for i in ids):
+    if "content.pay_under_pressure" in ids:
+        return "payment_fraud"
+    if any(i.startswith(("url.", "qr.")) for i in ids):
         return "credential_theft"
     if any(i.startswith("sender.") for i in ids):
         return "impersonation"

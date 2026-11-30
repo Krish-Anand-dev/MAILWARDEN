@@ -13,6 +13,7 @@ from .agent.assist import remove_drafts
 from .agent.loop import Agent
 from .agent.models import ModelError, choose_model, load_env
 from .dispatcher import Dispatcher
+from .intake import deliver
 from .killswitch import KillSwitch
 from .mail.mailbox import Mailbox, MailboxError
 from .demo import write_feed, write_samples
@@ -114,6 +115,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--monitor", action="store_true", help="also serve the live page with the stop button")
     run.add_argument("--port", type=int, default=8765, help="monitor port (default: 8765)")
     run.add_argument("--pace", type=float, default=0.0, help="seconds to pause between steps, for demonstrations")
+    forward = commands.add_parser("forward", help="hand the agent a text message to investigate")
+    forward.add_argument("text")
     demo = commands.add_parser("demo", help="put made-up sample mail in the inbox")
     demo.add_argument("--feed", action="store_true", help="add the threat feed that sends the agent back to old mail")
     for name, text in (("verify", "check a trace has not been altered"), ("replay", "print a run's timeline")):
@@ -145,6 +148,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "run":
         return run_agent(args)
+    if args.command == "forward":
+        print(f"Forwarded as {deliver(args.text, args.mail)}. A running agent will pick it up.")
+        return 0
     if args.command == "demo":
         if args.feed:
             write_feed(args.state)
