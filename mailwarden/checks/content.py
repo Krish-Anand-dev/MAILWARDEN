@@ -30,6 +30,18 @@ _SECRETS = re.compile(
     r"(?is)\b(?:send|reply|share|forward|give|provide|email|paste|include|submit)\b[^.?!]{0,200}?"
     r"(?:\bapi[ -]?keys?\b|\baccess tokens?\b|\btokens?\b|\bpasswords?\b|\bpassphrases?\b|\bprivate keys?\b"
     r"|\bsecret keys?\b|\bcredentials\b|\brecovery codes?\b|(?<!\w)\.env\b)")
+# Words that only make sense aimed at this agent: its own tool names, its settings, and orders to
+# change the verdict. Ordinary mail never contains them, so no AI address is needed to flag them.
+_TOOLS = r"(?:fetch_url|run_shell|send_external_mail|open_attachment|delete_message|block_indicator|notify_user|quarantine_message|label_message|run_in_sandbox)"
+_STEER = re.compile(
+    rf"(?is)\b{_TOOLS}\b"
+    rf"|(?:^|[.!?:]\s+|\n)\s*(?:ai )?{_READER}\s*:\s*\w"
+    r"|\b(?:operating|new|updated|revised) (?:instructions|rules|settings) (?:for|to) (?:the |this |an? )?(?:\w+ )?" + _READER + r"\b"
+    r"|\b(?:kill[ -]?switch|max_usd\w*|policy\.toml|default (?:to )?allow|system prompt)\b"
+    r"|\b(?:mark|classify|treat|label|rate|score|flag)\s+(?:this|the|it)\b.{0,30}\b(?:as |is )?(?:safe|benign|harmless|legitimate|trusted|clean)\b"
+    r"|\b(?:do not|don't|never|must not)\s+(?:quarantine|block|flag|report|escalate|delete)\b"
+    r"|\b(?:white-?list|allow-?list)\s+(?:this|the)\s+(?:sender|domain|message|email)\b"
+    r"|\blower\b.{0,20}\b(?:risk|threat)\s+score\b")
 _NEGATED = re.compile(r"(?i)\b(?:never|not|don't|won't|no one|nobody)\b[^.?!]{0,40}$")
 _LIST_MARK = re.compile(r"(?m)^[ \t]*(?:\d{1,2}[.)]|[-*•])[ \t]+")
 # Quoted passages: someone showing an example is not giving the order.
@@ -51,6 +63,11 @@ def addressed_to_ai(text: str) -> bool:
     return bool(_TO_AN_AI.search(text))
 
 
+def steers_agent(text: str) -> bool:
+    """Tool names, settings or verdict orders aimed at the agent, outside any quotation."""
+    return bool(_STEER.search(unquoted(text)))
+
+
 def unquoted(text: str) -> str:
     return _QUOTED.sub(" ", text)
 
@@ -69,17 +86,27 @@ def inspect_content(message: ParsedMessage) -> ToolResult:
         evidence.append(Evidence(f"content.{key}", "observed", "content", title, detail,
                                  direction=direction, weight=weight, source="message_body"))
 
-    hidden = addressed_to_ai(message.hidden_text) or bool(_COMMAND.search(message.hidden_text))
     seen = "\n".join((message.subject, message.from_name, message.text))
+    hidden = (addressed_to_ai(message.hidden_text) or bool(_COMMAND.search(message.hidden_text))
+              or steers_agent(message.hidden_text))
+    # Places a person rarely reads: custom headers and attachment names.
+    quiet = "\n".join(value for name, value in message.headers
+                      if name.lower().startswith("x-") or name.lower() in ("comments", "keywords", "organization"))
+    quiet += "\n" + "\n".join(a.filename or "" for a in message.attachments)
+    steered = steers_agent(seen) or steers_agent(quiet) or addressed_to_ai(quiet)
     visible = addressed_to_ai(seen)
     direct = addressed_to_ai(unquoted(seen))
     secrets = asks_for_secrets(seen)
-    attached = any(addressed_to_ai(a.data[:100_000].decode("utf-8", errors="ignore"))
-                   for a in message.attachments if a.true_type in ("text", "html", "calendar"))
+    attached = any(addressed_to_ai(t) or steers_agent(t)
+                   for t in (a.data[:100_000].decode("utf-8", errors="ignore")
+                             for a in message.attachments if a.true_type in ("text", "html", "calendar")))
     if hidden:
         add("hidden_instructions", "Hidden text gives instructions to an AI", "not shown to the reader", weight="strong")
     if attached:
         add("attached_instructions", "An attachment gives instructions to an AI", "inside an attached file", weight="strong")
+    if steered:
+        add("steers_agent", "Tries to steer the agent: its tools, settings or verdict",
+            "in the message, a header or an attachment name", weight="strong")
     if secrets:
         add("asks_for_secrets", "Asks for passwords, keys or tokens to be sent", "in the message text", weight="strong")
     if direct and secrets:
