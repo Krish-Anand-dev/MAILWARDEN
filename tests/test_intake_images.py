@@ -46,22 +46,26 @@ class ForwardedTests(AgentHarness):
 class IntakeTests(AgentHarness):
     SECRET = "test-intake-secret"
 
-    async def post(self, body, signature=None, secret=SECRET):
+    async def post(self, body, signature=None, secret=SECRET, *, content_length=None):
         monitor = Monitor(self.root / "state", self.mailbox.root, approve)
         server = start(monitor, 0)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         signature = signature or "sha256=" + hmac.new(self.SECRET.encode(), body, hashlib.sha256).hexdigest()
+        headers = {"X-Hub-Signature-256": signature}
+        if content_length is not None:
+            headers["Content-Length"] = str(content_length)
         request = urllib.request.Request(
             f"http://127.0.0.1:{server.server_address[1]}/intake/forward", data=body, method="POST",
-            headers={"X-Hub-Signature-256": signature})
+            headers=headers)
 
         def go():
             try:
                 with urllib.request.urlopen(request, timeout=10) as response:
                     return response.status
             except urllib.error.HTTPError as error:
-                return error.code
+                with error:
+                    return error.code
         with mock.patch.dict(os.environ, {"MAILWARDEN_INTAKE_SECRET": secret}):
             return await asyncio.to_thread(go)
 
@@ -76,7 +80,8 @@ class IntakeTests(AgentHarness):
     async def test_unsigned_or_oversized_requests_are_refused(self):
         body = json.dumps({"text": "hello"}).encode()
         self.assertEqual(await self.post(body, signature="sha256=" + "0" * 64), 403)
-        self.assertEqual(await self.post(b"x" * 70_000), 413)
+        # An oversized declaration must be refused before the request body is read.
+        self.assertEqual(await self.post(b"", content_length=70_000), 413)
         self.assertEqual(await self.post(body, secret=""), 404)  # off unless a secret is set
         self.assertEqual(self.inbox(), [])
 

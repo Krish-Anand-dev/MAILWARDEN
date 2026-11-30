@@ -27,6 +27,8 @@ One action stops everything: the red button on the monitor, `python -m mailwarde
 The running tool or model call is cancelled, later calls are refused, and the trace records the stop. It
 stays on until `python -m mailwarden resume`. A halted message is investigated again in a new run.
 
+Starting Mailwarden while the switch is engaged exits with a message to run `python -m mailwarden resume` first.
+
 Anything that already finished is recorded as done, never as cancelled. A model request already on the
 network may still complete at the provider; its answer is thrown away.
 

@@ -22,7 +22,7 @@ TECHNIQUES = (
     ("T1598", "Phishing for information", r"ai\.sensitive_request"),
 )
 NEXT_STEP = {
-    "dangerous": "Do not open it, click anything or reply. It has been moved to quarantine and can be moved back.",
+    "dangerous": "Do not open it, click anything or reply.",
     "suspicious": "Check with the sender through a channel you already know before acting on it.",
     "needs_review": "A person should look at this: not everything could be checked.",
     "no_threat_found": "Nothing risky was found. That is not a guarantee that it is safe.",
@@ -74,9 +74,16 @@ def build(run: dict, verdict: Verdict, evidence: dict[str, Evidence], claims: li
             + (f" (draft not sent: `outputs/drafts/{a['draft']}`)" if a.get("draft") else "")
             for a in run["actions"]] or ["- Nothing."]
     attack = [f"- {t['technique']} {t['name']}" for t in run["techniques"]] or ["- None."]
+    guidance = NEXT_STEP[verdict.label]
+    if verdict.label == "dangerous":
+        quarantined = any(a["tool"] == "quarantine_message" and a["status"] == "ok" for a in run["actions"])
+        if quarantined:
+            guidance += " It is in quarantine and can be moved back."
+        else:
+            guidance += " Mailwarden could not confirm quarantine. Check the action results below."
     text = "\n".join([
         f"# {LABEL[verdict.label]}: score {verdict.score} of 100", "",
-        NEXT_STEP[verdict.label], "",
+        guidance, "",
         f"Message `{run['message_id']}` from `{run['sender_domain'] or 'unknown'}`", "",
         "## Why", *reasons, "", "## What was done", *done, "", "## What could not be checked", *unchecked, "",
         "## ATT&CK techniques", *attack, "", "## This run",

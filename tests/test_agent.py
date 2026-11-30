@@ -68,6 +68,15 @@ class UnattendedTests(AgentHarness):
         self.assertTrue(all(set(c["evidence_ids"]) <= ids for c in report["claims"]))
         self.assertIn("T1566.002", {t["technique"] for t in report["techniques"]})
 
+    async def test_report_does_not_claim_failed_quarantine(self):
+        with mock.patch.object(self.mailbox, "move", return_value=False):
+            _, outcome = await self.handle(**PHISH)
+        self.assertEqual((outcome.verdict, outcome.status), ("dangerous", "degraded"))
+        self.assertEqual(self.mailbox.list(), [outcome.message_id])
+        report = (self.root / "state" / "reports" / f"{outcome.run_id}.md").read_text(encoding="utf-8")
+        self.assertIn("could not confirm quarantine", report)
+        self.assertIn("quarantine_message: error", report)
+
     async def test_ordinary_mail_is_left_in_place(self):
         agent, outcome = await self.handle(**PLAIN)
         self.assertEqual(outcome.verdict, "no_threat_found")
