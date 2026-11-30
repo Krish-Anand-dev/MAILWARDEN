@@ -1,0 +1,5 @@
+# Optional: lets the agent read QR codes and text in pictures.
+# Also needs the system programs zbar and tesseract (the Docker image has them).
+Pillow==11.3.0
+pyzbar==0.1.9
+pytesseract==0.3.13

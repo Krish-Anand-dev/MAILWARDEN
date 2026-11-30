@@ -1,6 +1,14 @@
 FROM python:3.12-slim
 
 WORKDIR /app
+
+# For QR codes and text in pictures.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libzbar0 tesseract-ocr \
+    && rm -rf /var/lib/apt/lists/*
+COPY requirements-images.txt .
+RUN pip install --no-cache-dir -r requirements-images.txt
+
 COPY mailwarden ./mailwarden
 
 # An ordinary user that can write only the two folders it needs.
