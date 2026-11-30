@@ -97,17 +97,29 @@ def broken_invite() -> bytes:
                  "Invite attached for the planning session at 10:00.", attachments=[("planning.ics", invite)])
 
 
-def write_samples(mail_dir: Path | str) -> int:
-    inbox = Path(mail_dir) / "inbox"
+def write_samples(mail_dir: Path | str, *, overwrite: bool = True) -> int:
+    root = Path(mail_dir)
+    inbox = root / "inbox"
     inbox.mkdir(parents=True, exist_ok=True)
+    added = 0
     for name, raw in samples().items():
-        (inbox / name).write_bytes(raw)
-    return len(samples())
+        if not overwrite and (root / "quarantine" / name).exists():
+            continue
+        try:
+            with (inbox / name).open("wb" if overwrite else "xb") as handle:
+                handle.write(raw)
+        except FileExistsError:
+            if overwrite:
+                raise
+        else:
+            added += 1
+    return added
 
 
-def write_feed(state_dir: Path | str) -> Path:
+def write_feed(state_dir: Path | str, *, overwrite: bool = True) -> Path:
     folder = Path(state_dir) / "intel"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "late-report.json"
-    path.write_text(json.dumps(LATE_FEED, indent=1), encoding="utf-8")
+    with path.open("w" if overwrite else "x", encoding="utf-8") as handle:
+        json.dump(LATE_FEED, handle, indent=1)
     return path

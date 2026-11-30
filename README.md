@@ -31,6 +31,10 @@ python -m mailwarden demo                         # seven made-up emails and a f
 python -m mailwarden demo --feed                  # later: a threat feed sends it back to old mail
 ```
 
+The dashboard can also load the sample mail and threat feed. Wait for the sample runs to finish before adding
+the feed if you want to watch the retro-hunt. Select any recent run to see its timeline and report.
+**Verify trace** checks the saved hash chain after the run finishes.
+
 Or drop your own `.eml` files into `mailbox/inbox`. A `.txt` file there is treated as a forwarded text message,
 as is `python -m mailwarden forward "..."`. With `MAILWARDEN_INTAKE_SECRET` set, signed requests in the WhatsApp
 Cloud API format are accepted at `POST /intake/forward` on the monitor (this computer only; not tried against Meta). `--once --mode offline` handles what is there and exits.

@@ -56,6 +56,41 @@ class MonitorTests(AgentHarness):
         self.assertEqual((await self.fetch("/api/state", host="evil.example"))[0], 403)
         self.assertEqual((await self.fetch("/api/stop"))[0], 404)  # a plain link cannot stop it
 
+    async def test_demo_controls_require_the_token_and_preserve_mail(self):
+        inbox = self.mailbox.root / "inbox"
+        local = inbox / "1-team-lunch.eml"
+        local.write_bytes(b"Existing mail must be preserved.")
+        self.assertEqual((await self.fetch("/api/demo", post=True))[0], 403)
+        self.assertEqual((await self.fetch("/api/demo-feed", post=True))[0], 403)
+        token = self.monitor.token
+        self.assertEqual((await self.fetch("/api/demo", True, token))[0], 200)
+        self.assertEqual(local.read_bytes(), b"Existing mail must be preserved.")
+        self.assertEqual(len(list(inbox.iterdir())), 8)
+        self.assertEqual((await self.fetch("/api/demo", True, token))[0], 409)
+        self.assertEqual((await self.fetch("/api/demo-feed", True, token))[0], 200)
+        feed = self.monitor.state_dir / "intel" / "late-report.json"
+        feed.write_text("team-owned feed", encoding="utf-8")
+        self.assertEqual((await self.fetch("/api/demo-feed", True, token))[0], 409)
+        self.assertEqual(feed.read_text(encoding="utf-8"), "team-owned feed")
+        await self.fetch("/api/stop", True, token)
+        self.assertEqual((await self.fetch("/api/demo", True, token))[0], 409)
+
+    async def test_trace_verifier_reports_missing_and_tampered_records(self):
+        path = f"/api/trace/{self.outcome.run_id}"
+        status, body, _ = await self.fetch(path)
+        self.assertEqual(status, 200)
+        check = json.loads(body)
+        self.assertTrue(check["ok"])
+        self.assertTrue(check["complete"])
+        self.assertGreater(check["records"], 0)
+        self.assertEqual((await self.fetch("/api/trace/..%2Fother"))[0], 404)
+        trace = self.outcome.trace
+        content = trace.read_text(encoding="utf-8")
+        trace.write_text(content.replace('"type":"parsed"', '"type":"changed"', 1), encoding="utf-8")
+        status, body, _ = await self.fetch(path)
+        self.assertEqual(status, 200)
+        self.assertFalse(json.loads(body)["ok"])
+
     async def test_a_busy_port_is_refused(self):
         with self.assertRaises(OSError):
             Monitor(self.root / "state", self.mailbox.root, approve).server(int(self.base.rsplit(":", 1)[1]))
@@ -63,6 +98,15 @@ class MonitorTests(AgentHarness):
     async def test_reports_cannot_reach_other_files(self):
         for bad in ("..%2F..%2Fstate.db", "..", "a/b", "x" * 200):
             self.assertEqual((await self.fetch(f"/api/report/{bad}"))[0], 404, bad)
+
+    async def test_reject_removes_approval_without_blocking(self):
+        token = self.monitor.token
+        approval = self.monitor.state()["approvals"][0]["id"]
+        self.assertEqual((await self.fetch(f"/api/reject/{approval}", True, token))[0], 200)
+        self.assertEqual(self.monitor.state()["approvals"], [])
+        self.assertEqual(self.monitor.store.approval(approval)["status"], "rejected")
+        self.assertFalse((self.monitor.state_dir / "outputs" / "blocklist.jsonl").exists())
+        self.assertEqual((await self.fetch(f"/api/approve/{approval}", True, token))[0], 409)
 
     async def test_stop_resume_approve_and_undo(self):
         token = self.monitor.token

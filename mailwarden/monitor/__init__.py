@@ -18,13 +18,14 @@ from pathlib import Path
 
 from ..actions import undo
 from ..agent.assist import remove_drafts
+from ..demo import write_feed, write_samples
 from ..intake import MAX_BODY, deliver, signature_ok, texts_from
 from ..killswitch import KillSwitch
 from ..mail.mailbox import Mailbox, MailboxError
 from ..memory import Memory
 from ..policy import load_policy
 from ..store import Store
-from ..trace import describe, read_trace
+from ..trace import describe, read_trace, verify
 
 PAGE = Path(__file__).with_name("page.html")
 RUNS_SHOWN = 20
@@ -55,9 +56,10 @@ def run_summary(path: Path) -> dict | None:
 
 
 class Monitor:
-    def __init__(self, state_dir: Path | str, mail_dir: Path | str, approve) -> None:
+    def __init__(self, state_dir: Path | str, mail_dir: Path | str, approve, *, model: str = "") -> None:
         self.state_dir, self.mail_dir = Path(state_dir), Path(mail_dir)
         self.approve = approve  # the same function the command line uses
+        self.model = model
         self.store = Store(self.state_dir)
         self.switch = KillSwitch(self.state_dir)
         self.token = secrets.token_urlsafe(24)
@@ -72,13 +74,21 @@ class Monitor:
                      for a in self.store.approvals("pending")]
         reversible = [{"token": u["token"], "tool": u["tool"], "message_id": u["args"]["message_id"]}
                       for u in self.store.undo_entries()]
-        return {"stopped": self.switch.engaged(), "spent_today": self.store.spent_today(),
+        return {"stopped": self.switch.engaged(), "model": self.model, "spent_today": self.store.spent_today(),
                 "daily_limit": load_policy().limits["max_usd_per_day"],
                 "runs": [s for s in map(run_summary, traces) if s], "approvals": approvals, "undo": reversible}
 
     def report(self, run_id: str) -> str | None:
         path = self.state_dir / "reports" / f"{run_id}.md"
         return path.read_text(encoding="utf-8") if _ID.match(run_id) and path.is_file() else None
+
+    def trace_status(self, run_id: str) -> dict | None:
+        path = self.state_dir / "traces" / f"{run_id}.jsonl"
+        if not _ID.fullmatch(run_id) or not path.is_file():
+            return None
+        result = verify(path)
+        return {"ok": result.ok, "complete": result.complete,
+                "records": result.records, "problem": result.problem}
 
     def act(self, action: str, value: str) -> tuple[bool, str]:
         if action == "stop":
@@ -88,6 +98,20 @@ class Monitor:
             self.switch.release()
             return True, "resumed"
         with self._lock:  # one change at a time
+            if action in ("demo", "demo-feed") and not value:
+                if self.switch.engaged():
+                    return False, "The kill switch is on. Resume first."
+                try:
+                    if action == "demo":
+                        count = write_samples(self.mail_dir, overwrite=False)
+                        return bool(count), (f"Added {count} sample messages to the inbox." if count
+                                             else "The sample messages are already in the inbox or quarantine.")
+                    write_feed(self.state_dir, overwrite=False)
+                    return True, "Added the sample threat feed."
+                except FileExistsError:
+                    return False, "The sample threat feed file already exists."
+                except OSError:
+                    return False, "Could not write the sample data. Check the mailbox and state folders."
             if action == "approve" and value.isdigit():
                 said = io.StringIO()
                 with contextlib.redirect_stdout(said):
@@ -145,6 +169,9 @@ class Monitor:
                 if self.path.startswith("/api/report/"):
                     text = monitor.report(self.path.rsplit("/", 1)[1])
                     return self._json(200, {"text": text}) if text else self._json(404, {"error": "no report"})
+                if self.path.startswith("/api/trace/"):
+                    result = monitor.trace_status(self.path.rsplit("/", 1)[1])
+                    return self._json(200, result) if result else self._json(404, {"error": "no trace"})
                 self._json(404, {"error": "not found"})
 
             def _intake(self):

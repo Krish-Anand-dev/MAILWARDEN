@@ -66,7 +66,7 @@ def run_agent(args) -> int:
     agent.pace_s = max(0.0, min(args.pace, 5.0))
     if args.monitor:
         try:
-            server = start_monitor(Monitor(args.state, args.mail, approve), args.port)
+            server = start_monitor(Monitor(args.state, args.mail, approve, model=model.name), args.port)
         except OSError as error:
             print(f"Cannot start the monitor on port {args.port}: {error}.")
             return 1
