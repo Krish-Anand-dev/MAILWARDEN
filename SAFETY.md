@@ -20,12 +20,30 @@ in code. None depends on a prompt asking the model to behave.
 | Forged or flooding intake | Off without a secret; HMAC signature, size and count limits; phone numbers not stored | `intake.py` | `IntakeTests` |
 | Poisoned threat feed | Only well-formed indicators are read, they expire, can only raise risk, and well-known and own domains are refused | `memory.py` | `FeedTests` |
 
+## Recorded sandbox review
+
+The approval gate requires a strong static execution indicator for the specific attachment. After approval,
+Mailwarden finds the original attachment by message ID, attachment ID and SHA-256. The matching
+demo recording is simulated and explicitly labeled. A connected local results folder accepts completed
+reports that match the attachment hash and the supported finding codes. The operator supplies trusted
+reports from an external sandbox. A review waits for matching results when connected.
+The follow-up trace can raise the risk score and keeps the original report and mailbox actions in place.
+
+## Local workspace access
+
+Signing in with the local workspace account protects dashboard reports, traces and browser actions.
+SQLite stores the account email and a salted password hash. Reports are stored on disk and remain available after
+sign-out and restart. The operating system controls direct access to the workspace files. The configured
+signed intake endpoint keeps its own signature check.
+
 ## Kill switch
 
 One action stops everything: the red button on the monitor, `python -m mailwarden stop`, or Ctrl+C.
 
 The running tool or model call is cancelled, later calls are refused, and the trace records the stop. It
 stays on until `python -m mailwarden resume`. A halted message is investigated again in a new run.
+
+Starting Mailwarden while the switch is engaged exits with a message to run `python -m mailwarden resume` first.
 
 Anything that already finished is recorded as done, never as cancelled. A model request already on the
 network may still complete at the provider; its answer is thrown away.

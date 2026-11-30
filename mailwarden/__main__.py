@@ -21,6 +21,7 @@ from .memory import Memory
 from .monitor import Monitor, start as start_monitor
 from .policy import Gate, RunState, load_policy
 from .store import Store
+from .sandbox import TOOL as SANDBOX_TOOL, SandboxResults, original_verdict, review_text, sandbox_tool
 from .tools import ToolRegistry
 from .trace import TraceWriter, describe, read_trace, verify
 
@@ -34,18 +35,33 @@ def approve(approval_id: int, state_dir: Path, mailbox: Mailbox, store: Store, s
     if entry is None or entry["status"] not in ("pending", "approved"):
         print(f"Request {approval_id} is not waiting.")
         return 1
+    results = SandboxResults(state_dir)
+    if entry["tool"] == SANDBOX_TOOL and results.status(entry["args"]["sha256"]) == "waiting":
+        print("Waiting for an external sandbox report that matches this attachment hash.")
+        return 1
     if entry["status"] == "pending" and not store.move(approval_id, "pending", "approved", "approved by operator"):
         print(f"Request {approval_id} is not waiting.")
         return 1
     run_id = f"approval-{approval_id}-{uuid.uuid4().hex[:6]}"
     trace = TraceWriter(state_dir / "traces" / f"{run_id}.jsonl", run_id)
-    trace.write("run_started", {"reason": f"operator approved request {approval_id}"})
-    registry = ToolRegistry(action_tools(mailbox, store, state_dir / "outputs"))
+    is_sandbox = entry["tool"] == SANDBOX_TOOL
+    started = {"reason": f"operator approved request {approval_id}"}
+    specs = action_tools(mailbox, store, state_dir / "outputs")
+    if is_sandbox:
+        started = {"reason": "sandbox_review", "message_id": entry["args"]["message_id"], "source_run": entry["run_id"]}
+        baseline = original_verdict(state_dir / "traces", entry["run_id"])
+        specs.append(sandbox_tool(mailbox, baseline, results))
+    trace.write("run_started", started)
+    registry = ToolRegistry(specs)
     agent = Dispatcher(Gate(load_policy(), registry, switch), store, trace)
     result = asyncio.run(agent.execute_approved(approval_id, RunState(run_id, stage="acting")))
     trace.write("run_finished", {"status": result.status})
     if result.status == "ok":
-        print(f"Done: {entry['tool']}. Trace: {trace.path}")
+        if is_sandbox:
+            print(review_text(result.data, entry["run_id"]))
+            print(f"Trace: {trace.path}")
+        else:
+            print(f"Done: {entry['tool']}. Trace: {trace.path}")
         return 0
     print(f"Not done: {result.data.get('reason', result.status)}")
     return 1
@@ -66,7 +82,7 @@ def run_agent(args) -> int:
     agent.pace_s = max(0.0, min(args.pace, 5.0))
     if args.monitor:
         try:
-            server = start_monitor(Monitor(args.state, args.mail, approve), args.port)
+            server = start_monitor(Monitor(args.state, args.mail, approve, model=model.name), args.port)
         except OSError as error:
             print(f"Cannot start the monitor on port {args.port}: {error}.")
             return 1

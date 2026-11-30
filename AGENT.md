@@ -8,7 +8,7 @@ what cannot, and leave a report and a trace.
 
 - A new `.eml` file in `mailbox/inbox` (the watcher checks every two seconds).
 - A forwarded text message: a `.txt` file there, the `forward` command, or the signed web intake.
-- A new threat feed in `data/intel/` that matches older mail (retro-hunt).
+- A new threat feed in `data/intel/` that matches previously handled mail still in the inbox (retro-hunt).
 
 ## Architecture
 
@@ -57,7 +57,8 @@ deliberate limit on autonomy.
 | `propose_meeting`, `draft_question` | Tentative calendar entry and a reply draft | Runs alone, can be undone, never sends |
 | `open_ticket`, `escalate` | Local records for a person | Runs alone |
 | `update_memory`, `write_report` | Stores indicators and the report | Runs alone |
-| `delete_message`, `block_indicator`, `notify_user` | Permanent changes | **Needs approval** |
+| `run_in_sandbox` | Read a recorded demo result for a hash-matched attachment with strong static execution evidence | **Needs approval** |
+| `delete_message`, `block_indicator`, `notify_user` | Delete a local message, add to the local blocklist, or write a notice to the local outbox | **Needs approval** |
 | `fetch_url`, `open_attachment`, `run_shell`, `send_external_mail` | | **Forbidden**; no code exists for them |
 
 Limits (`mailwarden/policy.toml`): 25 steps, 40 tool calls, 120 seconds and $0.25 per message, $5 per day,
