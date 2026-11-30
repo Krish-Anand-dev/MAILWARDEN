@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in · Mailwarden</title>
+<title>Mailwarden account</title>
 <style nonce="__NONCE__">
   * { box-sizing:border-box }
   body { min-height:100vh; margin:0; padding:20px; display:grid; place-items:center; color:#202731;
@@ -11,9 +11,12 @@
     font:15px/1.5 "Segoe UI",system-ui,sans-serif }
   main { width:min(100%,395px); border:1px solid #8b9aac; border-radius:14px; padding:26px;
     background:#f1f4f7; box-shadow:0 7px #94a1b0,0 14px 35px #24374d35,inset 0 0 0 3px white }
+  .brand { display:flex; align-items:center; gap:8px; margin-bottom:16px; font-weight:750 }
+  .mark { display:grid; place-items:center; width:26px; height:26px; border-radius:5px;
+    background:#24303d; color:#ffc3a3 }
   h1 { margin:0; font-size:30px; letter-spacing:-.055em }
   p { color:#435265 }
-  label { display:grid; gap:5px; font-weight:700 }
+  label { display:grid; gap:5px; margin-top:11px; font-weight:700 }
   input { width:100%; border:1px solid #8b9aac; border-radius:5px; padding:10px; font:inherit }
   button { margin-top:12px; width:100%; padding:9px; border:1px solid #a75536; border-radius:5px;
     background:#ffc3a3; color:#202731; font:700 15px "Segoe UI",sans-serif; cursor:pointer }
@@ -23,28 +26,45 @@
 </head>
 <body>
 <main>
-  <h1>Sign in to Mailwarden</h1>
-  <p>Open the saved reports and history for this workspace.</p>
-  <form id="login">
-    <label>Password <input id="password" type="password" autocomplete="current-password" maxlength="128" required autofocus></label>
+  <div class="brand"><span class="mark" aria-hidden="true">✉</span> Mailwarden</div>
+  <h1 id="heading">Sign in to Mailwarden</h1>
+  <p id="intro">Open your inbox dashboard and saved reports.</p>
+  <form id="accountForm" method="post">
+    <label>Email <input type="email" id="email" name="username" autocomplete="username" maxlength="254" required autofocus></label>
+    <label>Password <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
     <button id="submit">Sign in</button>
     <p id="error" role="status"></p>
   </form>
 </main>
 <script nonce="__NONCE__">
 const token = "__TOKEN__";
+const mode = "__ACCOUNT_MODE__";
+const email = document.getElementById("email");
 const password = document.getElementById("password");
 const submit = document.getElementById("submit");
 const error = document.getElementById("error");
-document.getElementById("login").onsubmit = async event => {
+if (mode !== "login") {
+  document.getElementById("heading").textContent = mode === "upgrade" ? "Finish account setup" : "Create your account";
+  document.getElementById("intro").textContent = mode === "upgrade" ?
+    "Add your email and enter your existing Mailwarden password to keep access to your reports." :
+    "Choose an email and a password of at least 12 characters.";
+  submit.textContent = mode === "upgrade" ? "Save email and sign in" : "Create account";
+  if (mode === "register") {
+    password.minLength = 12;
+    password.autocomplete = "new-password";
+  }
+}
+document.getElementById("accountForm").onsubmit = async event => {
   event.preventDefault();
   submit.disabled = true;
   try {
-    const reply = await fetch("/api/auth/login", {method:"POST", headers:{
+    error.textContent = "";
+    const route = mode === "login" ? "/api/auth/login" : "/api/auth/register";
+    const reply = await fetch(route, {method:"POST", headers:{
       "Content-Type":"application/json", "X-Mailwarden-Token":token
-    }, body:JSON.stringify({password:password.value})});
+    }, body:JSON.stringify({email:email.value, password:password.value})});
     if (reply.ok) location.assign("/");
-    else error.textContent = (await reply.json()).error || "Could not sign in.";
+    else error.textContent = (await reply.json()).error || "Could not open the workspace.";
   } catch {
     error.textContent = "Could not reach Mailwarden.";
   } finally {

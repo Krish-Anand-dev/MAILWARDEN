@@ -3,8 +3,10 @@
 import asyncio
 import hashlib
 import json
+import sqlite3
 import urllib.error
 import urllib.request
+from contextlib import closing
 
 from mailwarden.__main__ import approve
 from mailwarden.demo import write_feed, write_samples
@@ -24,8 +26,18 @@ class MonitorTests(AgentHarness):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.base = f"http://127.0.0.1:{server.server_address[1]}"
+        self.test_cookie = None
 
-    async def fetch(self, path, post=False, token=None, host=None, *, body=b'', content_type=None, session=None):
+    async def fetch(self, path, post=False, token=None, host=None, *, body=b'', content_type=None, session=True):
+        if session is True:
+            if self.test_cookie is None:
+                status, _, headers = await self.fetch(
+                    "/api/auth/register", True, self.monitor.owner.login_token,
+                    body=b'{"email":"tests@example.test","password":"test owner password"}', session=False)
+                self.assertEqual(status, 200)
+                self.test_cookie = headers["Set-Cookie"].split(";", 1)[0]
+            session = self.test_cookie
+
         def go():
             headers = {}
             if token:
@@ -46,29 +58,54 @@ class MonitorTests(AgentHarness):
                     return error.code, error.read().decode(), dict(error.headers)
         return await asyncio.to_thread(go)
 
-    async def test_sign_in_protects_saved_history_reports_and_uploads(self):
-        password = json.dumps({"password": "test-owner-password-unique"}).encode()
-        status, _, headers = await self.fetch("/api/auth/setup", True, self.monitor.token, body=password)
+    async def test_account_protects_existing_reports_and_survives_restart(self):
+        credentials = {"email": "Owner@Example.Test", "password": "test-owner-password-unique"}
+        password = json.dumps(credentials).encode()
+        self.assertEqual((await self.fetch("/api/state", session=False))[0], 401)
+        _, page, _ = await self.fetch("/", session=False)
+        self.assertIn('const mode = "register"', page)
+        self.assertNotIn(self.monitor.token, page)
+        self.assertEqual((await self.fetch("/api/auth/register", True, self.monitor.token,
+                                           body=password, session=False))[0], 403)
+        status, _, headers = await self.fetch("/api/auth/register", True, self.monitor.owner.login_token,
+                                              body=password, session=False)
         self.assertEqual(status, 200)
         self.assertIn("HttpOnly", headers["Set-Cookie"])
         self.assertIn("SameSite=Strict", headers["Set-Cookie"])
         session = headers["Set-Cookie"].split(";", 1)[0]
+        email, salt, digest = self.monitor.store.account()
+        self.assertEqual(email, "owner@example.test")
+        self.assertEqual(len(salt), 16)
+        self.assertEqual(len(digest), 32)
+        self.assertNotEqual(digest, credentials["password"].encode())
         report = f"/api/report/{self.outcome.run_id}"
         for route in ("/api/state", "/api/history", f"/api/run/{self.outcome.run_id}", report,
                       f"/api/trace/{self.outcome.run_id}"):
-            self.assertEqual((await self.fetch(route))[0], 401)
-        self.assertEqual((await self.fetch("/api/mail", True, self.monitor.token))[0], 401)
+            self.assertEqual((await self.fetch(route, session=False))[0], 401)
+        self.assertEqual((await self.fetch("/api/mail", True, self.monitor.token, session=False))[0], 401)
         self.assertEqual((await self.fetch(report, session=session))[0], 200)
-        status, page, _ = await self.fetch("/")
-        self.assertEqual(status, 200)
-        self.assertNotIn(self.monitor.token, page)
-        self.assertIn("Sign in to Mailwarden", page)
+        _, page, _ = await self.fetch("/", session=False)
+        self.assertIn('const mode = "login"', page)
         self.assertEqual((await self.fetch("/api/auth/logout", True, self.monitor.token, session=session))[0], 200)
         self.assertEqual((await self.fetch(report, session=session))[0], 401)
         restarted = Monitor(self.root / "state", self.mailbox.root, approve)
-        self.assertTrue(restarted.owner.enabled())
-        status, _ = restarted.owner.sign_in("test-owner-password-unique", setup=False)
+        self.assertEqual(restarted.owner.mode(), "login")
+        self.assertEqual(restarted.owner.sign_in(credentials["email"], credentials["password"], register=False)[0], 200)
+
+    async def test_existing_workspace_password_can_add_an_email(self):
+        password = b"existing workspace password"
+        salt = b"1234567890123456"
+        digest = hashlib.pbkdf2_hmac("sha256", password, salt, 600_000)
+        with closing(sqlite3.connect(self.monitor.store.path)) as db, db:
+            db.execute("INSERT INTO local_owner VALUES (1, ?, ?)", (salt, digest))
+        self.assertEqual(self.monitor.owner.mode(), "upgrade")
+        body = json.dumps({"email": "owner@example.test", "password": password.decode()}).encode()
+        status, _, headers = await self.fetch("/api/auth/register", True, self.monitor.owner.login_token,
+                                              body=body, session=False)
         self.assertEqual(status, 200)
+        self.assertEqual(self.monitor.store.account(), ("owner@example.test", salt, digest))
+        session = headers["Set-Cookie"].split(";", 1)[0]
+        self.assertEqual((await self.fetch(f"/api/report/{self.outcome.run_id}", session=session))[0], 200)
 
     async def test_upload_checks_a_new_email_and_duplicate_opens_its_saved_run(self):
         raw = make_email(**{**PLAIN, "subject": "New local upload"})

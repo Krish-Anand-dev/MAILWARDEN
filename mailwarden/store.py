@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS undo (
   how TEXT NOT NULL, at TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS spend (
   day TEXT PRIMARY KEY, usd REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS accounts (
+  id INTEGER PRIMARY KEY CHECK (id = 1), email TEXT NOT NULL UNIQUE, salt BLOB NOT NULL, digest BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS local_owner (
   id INTEGER PRIMARY KEY CHECK (id = 1), salt BLOB NOT NULL, digest BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS messages (
@@ -61,9 +63,15 @@ class Store:
             row = db.execute("SELECT salt, digest FROM local_owner WHERE id = 1").fetchone()
         return (row["salt"], row["digest"]) if row else None
 
-    def create_local_owner(self, salt: bytes, digest: bytes) -> bool:
+    def account(self) -> tuple[str, bytes, bytes] | None:
         with self._db() as db:
-            return db.execute("INSERT OR IGNORE INTO local_owner VALUES (1, ?, ?)", (salt, digest)).rowcount == 1
+            row = db.execute("SELECT email, salt, digest FROM accounts WHERE id = 1").fetchone()
+        return (row["email"], row["salt"], row["digest"]) if row else None
+
+    def register_account(self, email: str, salt: bytes, digest: bytes) -> bool:
+        with self._db() as db:
+            return db.execute("INSERT OR IGNORE INTO accounts VALUES (1, ?, ?, ?)",
+                              (email, salt, digest)).rowcount == 1
 
     # Actions already carried out.
     def get(self, key: str) -> dict[str, Any] | None:

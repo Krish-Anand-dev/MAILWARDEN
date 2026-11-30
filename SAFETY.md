@@ -31,8 +31,8 @@ The follow-up trace can raise the risk score and keeps the original report and m
 
 ## Local workspace access
 
-Setting a local owner password protects dashboard reports, traces and browser actions. The password is
-stored as a salted hash in the workspace database. Reports are stored on disk and remain available after
+Signing in with the local workspace account protects dashboard reports, traces and browser actions.
+SQLite stores the account email and a salted password hash. Reports are stored on disk and remain available after
 sign-out and restart. The operating system controls direct access to the workspace files. The configured
 signed intake endpoint keeps its own signature check.
 

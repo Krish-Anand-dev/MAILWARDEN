@@ -82,7 +82,7 @@ class IntakeTests(AgentHarness):
         self.assertEqual(await self.post(body, signature="sha256=" + "0" * 64), 403)
         # An oversized declaration must be refused before the request body is read.
         self.assertEqual(await self.post(b"", content_length=70_000), 413)
-        self.assertEqual(await self.post(body, secret=""), 404)  # off unless a secret is set
+        self.assertEqual(await self.post(b"", secret=""), 404)  # disabled intake rejects at the headers
         self.assertEqual(self.inbox(), [])
 
     def test_parsing_requests(self):

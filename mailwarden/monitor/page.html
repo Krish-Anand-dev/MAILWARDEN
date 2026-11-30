@@ -153,9 +153,6 @@
     color:var(--ink); padding:20px; box-shadow:0 16px 50px #101a2866 }
   dialog::backdrop { background:#13213080 }
   dialog p { margin-block:10px 14px; overflow-wrap:anywhere }
-  dialog label { display:grid; gap:6px; font-weight:700 }
-  dialog input { width:100%; font:inherit; padding:9px; border:1px solid var(--line); border-radius:5px }
-  .field-message { color:var(--red); margin-top:8px }
   .primary-module { background:linear-gradient(145deg,#fff6ef,#f9ddcb); border-color:#bc8972 }
   .history-more { margin-top:11px }
   .sandbox-hash { user-select:all }
@@ -193,8 +190,7 @@
     <a class="brand" href="#"><span class="mark" aria-hidden="true">✉</span> Mailwarden</a>
     <div class="controls">
       <div class="state label" id="stateBadge"><span class="light" aria-hidden="true"></span><span id="state" role="status">Connecting</span></div>
-      <button class="btn" id="setupSignIn">Set up sign-in</button>
-      <button class="btn" id="signOut" hidden>Sign out</button>
+      <button class="btn" id="signOut">Sign out</button>
       <button class="btn" id="resume" hidden>Resume</button>
       <button class="btn" id="stop" disabled>Stop everything</button>
     </div>
@@ -280,16 +276,6 @@
     </div>
   </div>
 </main>
-<dialog id="signInDialog" aria-labelledby="signInTitle">
-  <h2 id="signInTitle">Set up local sign-in</h2>
-  <p>This password protects the reports and history in this Mailwarden workspace.</p>
-  <form id="setupForm">
-    <label>Password <input id="setupPassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
-    <p class="quiet">Use at least 12 characters.</p>
-    <p class="field-message" id="setupError" role="status"></p>
-    <menu><button class="btn" type="button" id="cancelSetup">Cancel</button><button class="btn" id="saveSetup">Enable sign-in</button></menu>
-  </form>
-</dialog>
 <dialog id="approvalDialog" aria-labelledby="confirmTitle">
   <h2 id="confirmTitle">Approve this action?</h2>
   <p id="confirmDetail"></p>
@@ -498,8 +484,6 @@ function render() {
   setText("mode", state.model || "Local console");
   setText("spend", "Model spend $" + state.spent_today.toFixed(5) + " / $" + state.daily_limit.toFixed(2) + " today");
   setText("runCount", String(allRuns().length) + ((nextCursor ?? state.next) ? "+" : ""));
-  el("setupSignIn").hidden = state.sign_in_enabled;
-  el("signOut").hidden = !state.sign_in_enabled;
   el("uploadMail").disabled = state.stopped || pending.has("/api/mail");
   el("sandboxImport").hidden = !state.sandbox_connected;
   setText("sandboxState", state.sandbox_connected ? "Results folder connected" : "Disconnected");
@@ -652,28 +636,6 @@ el("olderRuns").onclick = async () => {
   }
 };
 
-el("setupSignIn").onclick = () => el("signInDialog").showModal();
-el("cancelSetup").onclick = () => el("signInDialog").close();
-el("signInDialog").onclose = () => {
-  el("setupForm").reset();
-  setText("setupError", "");
-};
-el("setupForm").onsubmit = async event => {
-  event.preventDefault();
-  const control = el("saveSetup");
-  control.disabled = true;
-  try {
-    const reply = await fetch("/api/auth/setup", {method:"POST", headers:{
-      "X-Mailwarden-Token":token, "Content-Type":"application/json"
-    }, body:JSON.stringify({password:el("setupPassword").value})});
-    if (reply.ok) location.reload();
-    else setText("setupError", (await reply.json()).error || "Could not set up sign-in.");
-  } catch {
-    setText("setupError", "Could not reach Mailwarden.");
-  } finally {
-    control.disabled = false;
-  }
-};
 el("signOut").onclick = () => post("/api/auth/logout", el("signOut"), {onSuccess:() => location.reload()});
 
 el("sandboxConnect").onclick = () => {

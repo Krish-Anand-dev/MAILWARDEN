@@ -37,8 +37,9 @@ the feed if you want to watch the retro-hunt. Select any recent run to see its t
 
 To check your own mail, select **Check an email** and choose an exported `.eml` up to 25 MB.
 The report opens automatically when the check finishes. Uploading the same bytes opens the saved run.
-Use **Run history** and **Load older runs** to revisit reports across restarts. **Set up sign-in**
-adds a password for the local workspace while retaining its existing reports.
+Use **Run history** and **Load older runs** to revisit reports across restarts. Create the local workspace
+account with an email and password on the first visit. If you already chose a workspace password, use it
+to finish account setup. The account retains access to existing reports.
 
 ### External sandbox results
 

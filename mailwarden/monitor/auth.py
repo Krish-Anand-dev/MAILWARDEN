@@ -1,8 +1,9 @@
-"""Password-based access to one local Mailwarden workspace."""
+"""Email and password access to one local Mailwarden workspace."""
 
 from __future__ import annotations
 
 import hashlib
+import re
 import secrets
 import threading
 import time
@@ -12,6 +13,7 @@ from ..store import Store
 
 COOKIE = "mailwarden_session"
 SESSION_SECONDS = 12 * 60 * 60
+_EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
 
 class OwnerAccess:
@@ -23,8 +25,10 @@ class OwnerAccess:
         self._next_login = 0.0
         self._lock = threading.Lock()
 
-    def enabled(self) -> bool:
-        return self.store.local_owner() is not None
+    def mode(self) -> str:
+        if self.store.account():
+            return "login"
+        return "upgrade" if self.store.local_owner() else "register"
 
     def authenticated(self, header: str) -> bool:
         jar = SimpleCookie()
@@ -41,9 +45,12 @@ class OwnerAccess:
     def _hash(password: bytes, salt: bytes) -> bytes:
         return hashlib.pbkdf2_hmac("sha256", password, salt, 600_000)
 
-    def sign_in(self, password: str, *, setup: bool) -> tuple[int, str]:
-        if not 1 <= len(password) <= 128 or (setup and len(password) < 12):
-            return 400, "Choose a password between 12 and 128 characters."
+    def sign_in(self, email: str, password: str, *, register: bool) -> tuple[int, str]:
+        email = email.strip().casefold()
+        if len(email) > 254 or not email.isascii() or not _EMAIL.fullmatch(email):
+            return 400, "Enter a valid email address."
+        if not 1 <= len(password) <= 128:
+            return 400, "Enter a password up to 128 characters."
         try:
             encoded = password.encode("utf-8")
         except UnicodeError:
@@ -53,14 +60,29 @@ class OwnerAccess:
             if now < self._next_login:
                 return 429, "Wait a moment and try again."
             self._next_login = now + 1.0
-            if setup:
-                salt = secrets.token_bytes(16)
-                if not self.store.create_local_owner(salt, self._hash(encoded, salt)):
-                    return 409, "Sign-in is already set up. Reload to sign in."
+            account = self.store.account()
+            if register:
+                if account:
+                    return 409, "An account already exists for this workspace. Sign in to continue."
+                legacy = self.store.local_owner()
+                if legacy:
+                    salt, digest = legacy
+                    if not secrets.compare_digest(self._hash(encoded, salt), digest):
+                        return 401, "Enter the existing workspace password to finish registration."
+                else:
+                    if len(password) < 12:
+                        return 400, "Choose a password between 12 and 128 characters."
+                    salt = secrets.token_bytes(16)
+                    digest = self._hash(encoded, salt)
+                if not self.store.register_account(email, salt, digest):
+                    return 409, "An account already exists for this workspace. Sign in to continue."
             else:
-                owner = self.store.local_owner()
-                if not owner or not secrets.compare_digest(self._hash(encoded, owner[0]), owner[1]):
-                    return 401, "Incorrect password."
+                if not account:
+                    return 401, "Incorrect email or password."
+                saved_email, salt, digest = account
+                matches = secrets.compare_digest(self._hash(encoded, salt), digest)
+                if email != saved_email or not matches:
+                    return 401, "Incorrect email or password."
             self._session = secrets.token_urlsafe(32)
             self._expires = time.monotonic() + SESSION_SECONDS
             return 200, self._session

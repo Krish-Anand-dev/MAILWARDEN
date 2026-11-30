@@ -135,7 +135,7 @@ class Monitor:
                       for u in self.store.undo_entries()]
         return {"stopped": self.switch.engaged(), "model": self.model, "spent_today": self.store.spent_today(),
                 "daily_limit": load_policy().limits["max_usd_per_day"],
-                **history, "approvals": approvals, "undo": reversible, "sign_in_enabled": self.owner.enabled(),
+                **history, "approvals": approvals, "undo": reversible,
                 "sandbox_connected": self.sandbox.connected()}
 
     def report(self, run_id: str) -> str | None:
@@ -269,21 +269,21 @@ class Monitor:
                     return None
                 return body
 
-            def _sign_in(self, setup: bool):
-                authorization = monitor.token if setup else monitor.owner.login_token
+            def _sign_in(self, register: bool):
                 given = self.headers.get("X-Mailwarden-Token", "")
-                if not secrets.compare_digest(given.encode(), authorization.encode()):
+                if not secrets.compare_digest(given.encode(), monitor.owner.login_token.encode()):
                     return self._json(403, {"error": "Reload the page and try again."})
                 body = self._limited_body(2048)
                 if body is None:
                     return
                 try:
-                    password = json.loads(body)["password"]
-                    if not isinstance(password, str):
+                    credentials = json.loads(body)
+                    email, password = credentials["email"], credentials["password"]
+                    if not isinstance(email, str) or not isinstance(password, str):
                         raise ValueError()
-                except (ValueError, KeyError, TypeError):
-                    return self._json(400, {"error": "Enter a password."})
-                status, value = monitor.owner.sign_in(password, setup=setup)
+                except (ValueError, KeyError, TypeError, RecursionError):
+                    return self._json(400, {"error": "Enter an email address and password."})
+                status, value = monitor.owner.sign_in(email, password, register=register)
                 if status != 200:
                     return self._json(status, {"error": value})
                 return self._json(200, {"message": "Signed in."}, {"Set-Cookie": cookie(value)})
@@ -298,15 +298,17 @@ class Monitor:
                     return self._json(403, {"error": "wrong host"})
                 if self.path == "/":
                     nonce = secrets.token_urlsafe(12)
-                    locked = monitor.owner.enabled() and not self._signed_in()
-                    template = LOGIN if locked else PAGE
-                    token = monitor.owner.login_token if locked else monitor.token
+                    signed_in = self._signed_in()
+                    template = PAGE if signed_in else LOGIN
+                    token = monitor.token if signed_in else monitor.owner.login_token
                     page = template.read_text(encoding="utf-8").replace("__TOKEN__", token).replace("__NONCE__", nonce)
+                    if not signed_in:
+                        page = page.replace("__ACCOUNT_MODE__", monitor.owner.mode())
                     policy = (f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
                               "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
                     return self._send(200, page.encode(), "text/html; charset=utf-8",
                                       {"Content-Security-Policy": policy})
-                if monitor.owner.enabled() and not self._signed_in():
+                if not self._signed_in():
                     return self._json(401, {"error": "Sign in to view this workspace."})
                 if self.path == "/api/state":
                     return self._json(200, monitor.state())
@@ -346,15 +348,13 @@ class Monitor:
                     return self._intake()
                 if not self._local():
                     return self._json(403, {"error": "not allowed"})
-                if self.path == "/api/auth/login":
-                    return self._sign_in(setup=False)
-                if monitor.owner.enabled() and not self._signed_in():
+                if self.path in ("/api/auth/register", "/api/auth/login"):
+                    return self._sign_in(register=self.path.endswith("/register"))
+                if not self._signed_in():
                     return self._json(401, {"error": "Sign in to view this workspace."})
                 given = self.headers.get("X-Mailwarden-Token", "")
                 if not secrets.compare_digest(given.encode(), monitor.token.encode()):
                     return self._json(403, {"error": "not allowed"})
-                if self.path == "/api/auth/setup":
-                    return self._sign_in(setup=True)
                 if self.path == "/api/auth/logout":
                     monitor.owner.sign_out()
                     return self._json(200, {"message": "Signed out."}, {"Set-Cookie": cookie("")})
