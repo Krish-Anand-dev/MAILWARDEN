@@ -13,7 +13,7 @@ from pathlib import Path
 from ..checks.attachments import calendar_problems
 from ..mail.parse import ParsedMessage
 from ..models import Evidence, ToolResult
-from ..scheduling import Calendar, find_request, read_events, time_conflicts, to_ics, when
+from ..scheduling import Calendar, find_request, read_events, time_conflicts, to_ics, when, zone_conflict
 from ..text import domain_of, safe_token
 from ..tools import ToolSpec
 from .verdict import Verdict
@@ -34,6 +34,8 @@ def invite_problems(message: ParsedMessage) -> list[str]:
     events = [event for text in invites(message) for event in read_events(text)]
     if time_conflicts(message, events):
         found.append("the time differs from the one in the email")
+    if any(zone_conflict(message, text) for text in invites(message)):
+        found.append("the time zone differs from the one in the email")
     return sorted(set(found))
 
 

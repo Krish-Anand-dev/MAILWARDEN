@@ -89,6 +89,35 @@ def time_conflicts(message: ParsedMessage, events: list[Event]) -> bool:
     return bool(stated and events) and all((e.start.hour, e.start.minute) not in stated for e in events)
 
 
+# Places a writer may name, grouped where the clocks agree.
+_ZONES = (
+    (("london", "dublin"), ("Europe/London", "Europe/Dublin")),
+    (("paris", "berlin", "madrid", "amsterdam", "rome"),
+     ("Europe/Paris", "Europe/Berlin", "Europe/Madrid", "Europe/Amsterdam", "Europe/Rome")),
+    (("new york", "toronto"), ("America/New_York", "America/Toronto")),
+    (("los angeles", "san francisco", "vancouver"), ("America/Los_Angeles", "America/Vancouver")),
+    (("mumbai", "delhi", "india"), ("Asia/Kolkata", "Asia/Calcutta")),
+    (("tokyo",), ("Asia/Tokyo",)),
+)
+_PLACE_TIME = re.compile(r"(?i)\b(" + "|".join(p for places, _ in _ZONES for p in places) + r")\s+time\b")
+
+
+def zone_conflict(message: ParsedMessage, invite: str) -> bool:
+    """True if the email says "<place> time" and the invite is set in a known zone elsewhere.
+
+    Only listed places and zones are compared; anything else is left alone.
+    """
+    named = {place.lower() for place in _PLACE_TIME.findall(" ".join(message.text.split()))}
+    if not named:
+        return False
+    text = re.sub(r"\r?\n[ \t]", "", invite)
+    for zone in re.findall(r'^DTSTART[^:\r\n]*?;TZID="?([A-Za-z_/]+)', text, re.M):
+        for places, zones in _ZONES:
+            if zone in zones and not named & set(places):
+                return True
+    return False
+
+
 class Calendar:
     """The owner's busy times: every .ics file in one folder."""
 

@@ -1,9 +1,11 @@
 """Meeting proposals and questions about broken invites."""
 
+import unittest
 from datetime import date
 
 from mailwarden.actions import undo
-from mailwarden.agent.assist import remove_drafts
+from mailwarden.agent.assist import invite_problems, remove_drafts
+from mailwarden.checks.attachments import calendar_problems
 from mailwarden.mail.parse import parse_message
 from mailwarden.scheduling import Calendar, clock_times, find_request, read_events
 
@@ -17,6 +19,42 @@ ASK = dict(subject="Quick sync?", text="Could we meet for 30 minutes on Tuesday 
 def invite(start, end):
     return (f"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:{start}\r\nDTEND:{end}\r\n"
             "END:VEVENT\r\nEND:VCALENDAR\r\n").encode()
+
+
+def zoned(zone, start="20261105T100000", end="20261105T110000"):
+    return invite(start, end).replace(b"DTSTART:", f"DTSTART;TZID={zone}:".encode()).replace(
+        b"DTEND:", f"DTEND;TZID={zone}:".encode())
+
+
+def problems(text, ics):
+    return invite_problems(parse_message(make_email(text=text, attachments=[("a.ics", ics)])))
+
+
+class InviteDetailTests(unittest.TestCase):
+    ZONE = "the time zone differs from the one in the email"
+
+    def test_end_before_start_is_found_even_on_an_impossible_date(self):
+        found = calendar_problems(zoned("Europe/Paris", "20270230T100000", "20270230T080000"))
+        self.assertEqual(found, ["ends before it starts", "impossible date"])
+
+    def test_an_impossible_date_with_times_in_order_is_only_impossible(self):
+        found = calendar_problems(invite("20270230T080000", "20270230T100000"))
+        self.assertEqual(found, ["impossible date"])
+
+    def test_different_zones_for_start_and_end_are_not_compared_as_written(self):
+        ics = invite("20270230T100000", "20270230T080000").replace(
+            b"DTSTART:", b"DTSTART;TZID=Europe/London:").replace(b"DTEND:", b"DTEND;TZID=America/New_York:")
+        self.assertEqual(calendar_problems(ics), ["impossible date"])
+
+    def test_a_zone_that_disagrees_with_the_email_is_found(self):
+        self.assertIn(self.ZONE, problems("We start at 10:00 London\ntime.", zoned("America/Los_Angeles")))
+
+    def test_matching_or_unknown_zones_are_left_alone(self):
+        for text, zone in (("10:00 London time", "Europe/London"), ("10:00 London time", "Europe/Dublin"),
+                           ("10:00 London time or New York time", "America/New_York"),
+                           ("10:00 London time", "GMT Standard Time"), ("I am in London. 10:00", "Asia/Tokyo")):
+            with self.subTest(text=text, zone=zone):
+                self.assertNotIn(self.ZONE, problems(text, zoned(zone)))
 
 
 class AssistTests(AgentHarness):

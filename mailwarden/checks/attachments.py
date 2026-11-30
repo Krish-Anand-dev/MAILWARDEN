@@ -27,7 +27,14 @@ def calendar_problems(data: bytes) -> list[str]:
     text = re.sub(r"\r?\n[ \t]", "", data.decode("utf-8", errors="replace"))
     problems = []
     for block in re.findall(r"BEGIN:VEVENT(.*?)END:VEVENT", text, re.S) or []:
-        times = {}
+        times, written = {}, {}
+        # The text as written, so clock times can be compared even when the date itself is impossible.
+        for key, zone, day, clock in re.findall(r"^(DTSTART|DTEND)([^:\r\n]*):(\d{8})T(\d{6})", block, re.M):
+            written[key] = (zone, day, clock)
+        if len(written) == 2:
+            start, end = written["DTSTART"], written["DTEND"]
+            if start[:2] == end[:2] and end[2] < start[2]:
+                problems.append("ends before it starts")
         for key, value in re.findall(r"^(DTSTART|DTEND)[^:\r\n]*:(\S+)", block, re.M):
             try:
                 times[key] = datetime.strptime(value.rstrip("Z")[:15], "%Y%m%dT%H%M%S" if "T" in value else "%Y%m%d")

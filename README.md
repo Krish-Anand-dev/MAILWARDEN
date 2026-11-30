@@ -107,7 +107,7 @@ shortened text with links cut to their site. Without a key, offline rules stand 
 python -m unittest discover -s tests -t .
 ```
 
-157 tests, no API key needed. They include [failure injection](tests/test_failure_injection.py): failing and hanging
+162 tests, no API key needed. They include [failure injection](tests/test_failure_injection.py): failing and hanging
 checks, locked or full storage, a vanishing mailbox, and a crash and restart.
 
 | Evidence | Where |
