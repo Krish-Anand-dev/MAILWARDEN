@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import sqlite3
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -101,8 +102,13 @@ class Agent:
         run_id = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-{uuid.uuid4().hex[:6]}"
         if self.switch.engaged():
             return Outcome(message_id, run_id, "halted")
-        if not self.store.begin_message(message_id, run_id):
-            return Outcome(message_id, run_id, "skipped")
+        try:
+            if not self.store.begin_message(message_id, run_id):
+                return Outcome(message_id, run_id, "skipped")
+        except sqlite3.Error:
+            # Storage is locked or full. Nothing is acted on without a record, and the message
+            # stays untouched so a later pass takes it up again.
+            return Outcome(message_id, run_id, "failed")
         trace = TraceWriter(self.state_dir / "traces" / f"{run_id}.jsonl", run_id, self.listener)
         trace.write("run_started", {"message_id": message_id, "model": self.model.name, "reason": reason})
         state = RunState(run_id, stage="reading", day_usd=self.store.spent_today())
@@ -118,10 +124,15 @@ class Agent:
             outcome = Outcome(message_id, run_id, "failed")
         trace.write("run_finished", {"status": outcome.status, "verdict": outcome.verdict,
                                      "cost_usd": round(state.usd, 6)})
-        self.store.add_spend(state.usd)
-        # A halted run stays open, so it is taken up again after an operator resumes.
-        if outcome.status != "halted":
-            self.store.finish_message(message_id, outcome.status)
+        try:
+            self.store.add_spend(state.usd)
+            # A halted run stays open, so it is taken up again after an operator resumes.
+            if outcome.status != "halted":
+                self.store.finish_message(message_id, outcome.status)
+        except sqlite3.Error:
+            # Left open on purpose: the next pass reruns it as a new run, and finished actions are not repeated.
+            if outcome.status == "done":
+                outcome.status = "degraded"
         outcome.trace = trace.path
         return outcome
 
@@ -302,10 +313,20 @@ class Agent:
         if not self.switch.engaged():
             self.memory.load_feeds(self.state_dir / "intel")
         outcomes = []
-        for message_id in self.mailbox.list("inbox", settle_s):
+        waiting = self.mailbox.list("inbox", settle_s)
+        try:
+            # A run cut off after it quarantined its message would otherwise never be taken up again.
+            waiting += [m for m in self.mailbox.list("quarantine")
+                        if m not in waiting and self.store.message_status(m) == "processing"]
+        except sqlite3.Error:
+            pass
+        for message_id in waiting:
             if self.switch.engaged():
                 break
-            if self.store.message_status(message_id) not in (None, "processing"):
+            try:
+                if self.store.message_status(message_id) not in (None, "processing"):
+                    continue
+            except sqlite3.Error:
                 continue
             outcomes.append(await self.process(message_id))
         return outcomes + await self.retro_hunt()
